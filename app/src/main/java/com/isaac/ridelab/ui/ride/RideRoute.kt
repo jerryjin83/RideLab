@@ -6,13 +6,17 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import com.isaac.ridelab.data.model.*
 import com.isaac.ridelab.service.RideState
+import com.isaac.ridelab.ui.route.StreetViewUiState
+import com.isaac.ridelab.ui.route.SimulatedRouteFailure
 import com.isaac.ridelab.ui.screen.*
 import com.isaac.ridelab.workout.*
 
 /** Read-only projection of the existing owners; never another mutable ride session. */
 data class RideUiState(val trainer: GattDeviceState, val heartRate: HeartRateState,
     val ride: RideState, val serviceReady: Boolean, val erg: ErgTargetUi,
-    val workout: WorkoutState, val rampResult: RampTestResult?, val profile: FtpState)
+    val workout: WorkoutState, val rampResult: RampTestResult?, val profile: FtpState,
+    val powerMeter1: GattDeviceState = GattDeviceState(),
+    val powerMeter2: GattDeviceState = GattDeviceState())
 
 /** Navigation/platform actions stay supplied by the shell/Activity. */
 class RideNavigationActions(val start: () -> Unit, val appSettings: () -> Unit,
@@ -21,7 +25,13 @@ class RideNavigationActions(val start: () -> Unit, val appSettings: () -> Unit,
 /** Route is the single ViewModel-to-presentation adapter. No BLE or persistence ownership. */
 @Composable
 internal fun RideRoute(state: RideUiState, devices: DevicesViewModel, erg: ErgTargetViewModel,
-    navigation: RideNavigationActions, modifier: Modifier = Modifier) {
+    navigation: RideNavigationActions, modifier: Modifier = Modifier,
+    simulatedRoute: SimulatedRoute? = null,
+    streetView: StreetViewUiState = StreetViewUiState(),
+    loadRouteTile: (Int, Int, Int) -> ByteArray? = { _, _, _ -> null },
+    stravaSegments: List<StravaRouteSegment> = emptyList(),
+    stravaSegmentsError: SimulatedRouteFailure? = null,
+    retryStravaSegments: () -> Unit = {}) {
     val trend by devices.liveTrend.collectAsState()
     RideScreen(trainer = state.trainer, hr = state.heartRate, ride = state.ride,
         ready = state.serviceReady, start = navigation.start, end = devices::endRide,
@@ -32,5 +42,8 @@ internal fun RideRoute(state: RideUiState, devices: DevicesViewModel, erg: ErgTa
         endWorkout = devices::endWorkout, rampResult = state.rampResult, ftp = state.profile,
         acceptRamp = devices::acceptRampResult, keepRamp = devices::keepRampResult,
         ftpSettings = navigation.ftpSettings, pauseRide = devices::pauseRide, resumeRide = devices::resumeRide,
-        liveTrend = trend)
+        liveTrend = trend, simulatedRoute = simulatedRoute, streetViewState = streetView,
+        routeTileLoader = loadRouteTile, powerMeter1 = state.powerMeter1, powerMeter2 = state.powerMeter2,
+        stravaSegments = stravaSegments, stravaSegmentsError = stravaSegmentsError,
+        onRetryStravaSegments = retryStravaSegments)
 }

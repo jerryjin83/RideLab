@@ -29,6 +29,13 @@ class TrainerCompatibilityTest {
         assertEquals(ThinkRiderX2MaxProfile, result.powerRange)
         assertTrue(result.automaticErg)
     }
+    @Test fun ftmsIndoorSimulationComesFromTargetSettingBit13() {
+        assertFalse(select(listOf(ftms)).indoorSimulation)
+        val withSimulation = feature.copyOf().also { it[5] = (it[5].toInt() or 0x20).toByte() }
+        assertTrue(select(listOf(ftms), features = withSimulation).indoorSimulation)
+        assertTrue(select(listOf(fec), "Think X211-0013186").indoorSimulation)
+    }
+
     @Test fun ftmsErgUsesDeviceReportedRangeAndDisallowsAutomaticWorkouts() {
         val result = select(listOf(ftms))
         assertEquals(ControlProtocol.FTMS, result.protocol)

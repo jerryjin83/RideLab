@@ -1,0 +1,9 @@
+台湾西进武岭 built-in roadbook
+
+Source: CT Yeh 公路車基地
+Route guide: https://ctyeh.com/routes/wuling-west
+GPX: https://ctyeh.com/api/routes/route/gpx/wuling-west/
+Creator in GPX metadata: CT Yeh ctyeh.com
+Downloaded: 2026-12-25
+Converted to RideLab roadbook JSON without changing the 600 GPS points/elevations.
+Computed: cumulative Haversine distance, elevation gain/loss, 100 m-window grade summary.

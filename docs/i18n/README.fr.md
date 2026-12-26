@@ -22,7 +22,7 @@ RideLab est une application Android native développée avec Kotlin et Jetpack C
 - **Tableau de bord en direct :** puissance, fréquence cardiaque, cadence, durée et courbes des cinq dernières minutes.
 - **ERG manuel :** saisie numérique, ajustements de ±5 W, application explicite et objectifs mémorisés par home trainer. Restaurer une préférence n’envoie pas de commande.
 - **Entraînement :** séances intégrées, test FTP en rampe et test initial sans FTP connu. L’ERG automatique est actuellement réservé aux ThinkRider X2 MAX reconnus.
-- **Arrière-plan :** un service au premier plan conserve les connexions et l’enregistrement Room à environ 1 Hz pendant le changement d’application, le verrouillage ou la rotation.
+- **Arrière-plan :** un service au premier plan conserve les connexions et l’enregistrement Room à 1–4 Hz (1 Hz par défaut) pendant le changement d’application, le verrouillage ou la rotation.
 - **Gestion de sortie :** démarrer, mettre en pause, reprendre, terminer. La pause gèle le temps actif, les échantillons et la séance, en conservant connexions et résistance appliquée. Terminer conserve les connexions jusqu’à leur déconnexion manuelle.
 - **Historique et analyse :** regroupement repliable par année/mois, suppression individuelle, courbes, continuité, moyennes/maxima, NP/IF/TSS, meilleures puissances, zones, W/kg et comparaisons historiques.
 - **Énergie estimée :** calories calculées à partir de la puissance et équivalences alimentaires ; aucune mesure individuelle du métabolisme.

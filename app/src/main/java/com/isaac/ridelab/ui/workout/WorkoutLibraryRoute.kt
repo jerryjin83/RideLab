@@ -5,6 +5,9 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -24,6 +27,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
@@ -44,9 +48,10 @@ import com.isaac.ridelab.ui.screen.workoutStepTargetPercent
 import com.isaac.ridelab.ui.screen.workoutTime
 import com.isaac.ridelab.ui.theme.RideColors
 import com.isaac.ridelab.ui.theme.RideLabCard
+import com.isaac.ridelab.ui.theme.RideLabTopBar
 import com.isaac.ridelab.workout.*
 
-private enum class WorkoutFilter { ALL, BUILT_IN, IMPORTED }
+private enum class WorkoutFilter { ALL, BUILT_IN, IMPORTED, CYCLINGCLAW }
 
 @Composable
 internal fun WorkoutLibraryRoute(
@@ -111,12 +116,16 @@ internal fun WorkoutCatalogScreen(
     var selectedKey by rememberSaveable { mutableStateOf<String?>(null) }
     var filter by rememberSaveable { mutableStateOf(WorkoutFilter.ALL) }
     var confirmStart by rememberSaveable { mutableStateOf(false) }
-    var confirmDelete by rememberSaveable { mutableStateOf(false) }
+    var deleteKey by rememberSaveable { mutableStateOf<String?>(null) }
     val view = LocalView.current
 
     val definition = remember(workouts, selectedKey) { workouts.firstOrNull { it.key == selectedKey } }
+    val deleteDefinition = remember(workouts, deleteKey) { workouts.firstOrNull { it.key == deleteKey } }
     LaunchedEffect(workouts, selectedKey) {
         if (selectedKey != null && definition == null) selectedKey = null
+    }
+    LaunchedEffect(workouts, deleteKey) {
+        if (deleteKey != null && deleteDefinition == null) deleteKey = null
     }
 
     BackHandler { if (selectedKey != null) selectedKey = null else close() }
@@ -142,22 +151,23 @@ internal fun WorkoutCatalogScreen(
         )
     }
 
-    if (confirmDelete && definition != null && definition.source == WorkoutSource.IMPORTED_ZWO) {
-        val title = workoutDisplayName(definition)
+    if (deleteDefinition != null && deleteDefinition.source != WorkoutSource.BUILT_IN) {
+        val title = workoutDisplayName(deleteDefinition)
         AlertDialog(
-            onDismissRequest = { confirmDelete = false },
+            onDismissRequest = { deleteKey = null },
             title = { Text(stringResource(R.string.workout_delete)) },
             text = { Text(stringResource(R.string.workout_delete_confirm, title)) },
             confirmButton = {
                 TextButton(enabled = !busy, onClick = {
-                    confirmDelete = false
-                    onDeleteImported(definition.key) { deleted ->
-                        if (deleted) selectedKey = null
+                    val key = deleteDefinition.key
+                    deleteKey = null
+                    onDeleteImported(key) { deleted ->
+                        if (deleted && selectedKey == key) selectedKey = null
                     }
                 }) { Text(stringResource(R.string.workout_delete), color = MaterialTheme.colorScheme.error) }
             },
             dismissButton = {
-                TextButton(onClick = { confirmDelete = false }) { Text(stringResource(R.string.erg_cancel)) }
+                TextButton(onClick = { deleteKey = null }) { Text(stringResource(R.string.erg_cancel)) }
             }
         )
     }
@@ -193,7 +203,9 @@ internal fun WorkoutCatalogScreen(
         when (filter) {
             WorkoutFilter.ALL -> workouts
             WorkoutFilter.BUILT_IN -> workouts.filter { it.source == WorkoutSource.BUILT_IN }
-            WorkoutFilter.IMPORTED -> workouts.filter { it.source == WorkoutSource.IMPORTED_ZWO }
+            // "Imported" includes every non-built-in source (local .zwo and CyclingClaw).
+            WorkoutFilter.IMPORTED -> workouts.filter { it.source != WorkoutSource.BUILT_IN }
+            WorkoutFilter.CYCLINGCLAW -> workouts.filter { it.source == WorkoutSource.CYCLINGCLAW }
         }
     }
 
@@ -201,8 +213,7 @@ internal fun WorkoutCatalogScreen(
         modifier = modifier.fillMaxSize(),
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            TopAppBar(
-                windowInsets = WindowInsets(0, 0, 0, 0),
+            RideLabTopBar(
                 title = {
                     Text(
                         definition?.let { workoutDisplayName(it) } ?: stringResource(R.string.workout_library),
@@ -232,29 +243,32 @@ internal fun WorkoutCatalogScreen(
                                 Text(stringResource(R.string.workout_import_zwo), style = MaterialTheme.typography.labelMedium)
                             }
                         }
-                    } else if (definition.source == WorkoutSource.IMPORTED_ZWO) {
-                        IconButton(enabled = !busy, onClick = { confirmDelete = true }) {
+                    } else if (definition.source != WorkoutSource.BUILT_IN) {
+                        IconButton(enabled = !busy, onClick = { deleteKey = definition.key }) {
                             Icon(Icons.Rounded.DeleteOutline, contentDescription = stringResource(R.string.workout_delete),
                                 tint = MaterialTheme.colorScheme.error)
                         }
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background)
+                }
             )
         }
     ) { innerPadding ->
         LazyColumn(
             Modifier.fillMaxSize().padding(innerPadding),
-            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             if (definition == null) {
                 item {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
                         listOf(
                             WorkoutFilter.ALL to R.string.workout_filter_all,
                             WorkoutFilter.BUILT_IN to R.string.workout_filter_builtin,
-                            WorkoutFilter.IMPORTED to R.string.workout_filter_imported
+                            WorkoutFilter.IMPORTED to R.string.workout_filter_imported,
+                            WorkoutFilter.CYCLINGCLAW to R.string.cyclingclaw_title
                         ).forEach { (option, labelRes) ->
                             FilterChip(
                                 selected = filter == option,
@@ -294,7 +308,16 @@ internal fun WorkoutCatalogScreen(
                     }
                 } else {
                     items(filtered, key = { it.key }) { workout ->
-                        WorkoutCatalogCard(workout, ftp.ftp) { selectedKey = workout.key }
+                        if (workout.source == WorkoutSource.BUILT_IN) {
+                            WorkoutCatalogCard(workout, ftp.ftp) { selectedKey = workout.key }
+                        } else {
+                            WorkoutSwipeToDeleteRow(
+                                workout = workout,
+                                ftp = ftp.ftp,
+                                onOpen = { selectedKey = workout.key },
+                                onRequestDelete = { deleteKey = workout.key }
+                            )
+                        }
                     }
                 }
             } else {
@@ -492,14 +515,19 @@ private fun WorkoutCatalogCard(workout: WorkoutDefinition, ftp: Int?, onClick: (
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false)
                     )
-                    if (workout.source == WorkoutSource.IMPORTED_ZWO) {
+                    if (workout.source != WorkoutSource.BUILT_IN) {
                         Surface(
                             shape = CircleShape,
                             color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.3f))
                         ) {
                             Text(
-                                stringResource(R.string.workout_source_zwo),
+                                stringResource(
+                                    when (workout.source) {
+                                        WorkoutSource.CYCLINGCLAW -> R.string.cyclingclaw_title
+                                        else -> R.string.workout_source_zwo
+                                    }
+                                ),
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.primary,
@@ -550,5 +578,54 @@ private fun WorkoutCatalogCard(workout: WorkoutDefinition, ftp: Int?, onClick: (
         }
         Spacer(Modifier.height(10.dp))
         WorkoutProfileBar(workout, Modifier.fillMaxWidth().height(30.dp))
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun WorkoutSwipeToDeleteRow(
+    workout: WorkoutDefinition,
+    ftp: Int?,
+    onOpen: () -> Unit,
+    onRequestDelete: () -> Unit
+) {
+    val dismissState = rememberSwipeToDismissBoxState(
+        confirmValueChange = { value ->
+            if (value == SwipeToDismissBoxValue.EndToStart) {
+                // Ask for confirmation; returning false snaps the card back while the dialog is open.
+                onRequestDelete()
+                false
+            } else {
+                true
+            }
+        }
+    )
+    SwipeToDismissBox(
+        state = dismissState,
+        enableDismissFromStartToEnd = false,
+        backgroundContent = {
+            Row(
+                Modifier.fillMaxSize()
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(MaterialTheme.colorScheme.errorContainer)
+                    .padding(horizontal = 20.dp),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    Icons.Rounded.DeleteOutline,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onErrorContainer
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    stringResource(R.string.workout_delete),
+                    color = MaterialTheme.colorScheme.onErrorContainer,
+                    style = MaterialTheme.typography.labelLarge
+                )
+            }
+        }
+    ) {
+        WorkoutCatalogCard(workout, ftp, onOpen)
     }
 }

@@ -20,7 +20,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import android.content.pm.ApplicationInfo
 import android.view.HapticFeedbackConstants
 import com.isaac.ridelab.ui.theme.RideColors
 import com.isaac.ridelab.ui.theme.StatusPill
@@ -60,8 +62,22 @@ internal fun DevicePicker(role: Int, scan: BleScanState, selected: String?, acti
     appSettings: () -> Unit, bluetoothSettings: () -> Unit, close: () -> Unit) {
     var showUnknown by rememberSaveable(role) { mutableStateOf(false) }
     val view = LocalView.current
-    val deviceRole = if (role == R.string.ui_heart_rate) DeviceType.HEART_RATE_SENSOR else DeviceType.TRAINER
-    val devices = remember(scan.devices, deviceRole, showUnknown) { pickerDevices(scan.devices, deviceRole, showUnknown) }
+    val deviceRole = when (role) {
+        R.string.ui_heart_rate -> DeviceType.HEART_RATE_SENSOR
+        R.string.role_power_meter_1, R.string.role_power_meter_2 -> DeviceType.POWER_METER
+        else -> DeviceType.TRAINER
+    }
+    val context = LocalContext.current
+    val debugBuild = remember(context) {
+        context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
+    }
+    val scanned = remember(scan.devices, deviceRole, showUnknown) {
+        pickerDevices(scan.devices, deviceRole, showUnknown)
+    }
+    val simulated = remember(deviceRole, debugBuild) {
+        if (debugBuild) SimulatedDevices.forType(deviceRole) else emptyList()
+    }
+    val devices = simulated + scanned
     AlertDialog(onDismissRequest = close, title = { Text(stringResource(role), fontWeight = FontWeight.SemiBold) }, text = {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {

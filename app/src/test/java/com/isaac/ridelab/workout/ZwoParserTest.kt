@@ -89,6 +89,21 @@ class ZwoParserTest {
     }
 
     @Test
+    fun rejectsDoctypeAndExternalEntitiesBeforeExpansion() {
+        val xxe = """
+            <?xml version="1.0"?>
+            <!DOCTYPE workout_file [<!ENTITY xxe SYSTEM "file:///etc/hosts">]>
+            <workout_file>
+                <name>&xxe;</name>
+                <sportType>bike</sportType>
+                <workout><SteadyState Duration="60" Power="0.5" /></workout>
+            </workout_file>
+        """.trimIndent()
+        val result = ZwoParser.parse(xxe.toByteArray(), key = "zwo:xxe")
+        assertEquals(ZwoParseResult.Failure(ZwoParseError.INVALID_XML), result)
+    }
+
+    @Test
     fun rejectsUnsupportedSportAndOutOfBoundsPower() {
         val runXml = """
             <workout_file>
@@ -168,6 +183,39 @@ class ZwoParserTest {
             assertTrue(reloaded.deleteImported(imported.key))
             assertEquals(initialCount, reloaded.workouts.value.size)
             assertNull(reloaded.find(imported.key))
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun repositoryKeepsCyclingClawSourceAcrossReloadAndAllowsDelete() {
+        val dir = Files.createTempDirectory("ridelab_cyclingclaw_test").toFile()
+        try {
+            val repo = WorkoutRepository(dir)
+            val importResult = repo.importZwo(
+                ByteArrayInputStream(sampleZwo.toByteArray()),
+                "sst_short.zwo",
+                WorkoutSource.CYCLINGCLAW
+            )
+            assertTrue(importResult is WorkoutImportResult.Imported)
+            val definition = (importResult as WorkoutImportResult.Imported).definition
+            assertEquals(WorkoutSource.CYCLINGCLAW, definition.source)
+            assertTrue(definition.key.startsWith("zwo:cyclingclaw_"))
+
+            // Source survives a cold reload and an imported CyclingClaw course can be deleted.
+            val reloaded = WorkoutRepository(dir)
+            assertEquals(WorkoutSource.CYCLINGCLAW, reloaded.find(definition.key)?.source)
+            assertTrue(reloaded.deleteImported(definition.key))
+            assertNull(reloaded.find(definition.key))
+            assertEquals(BuiltInWorkouts.all.size, reloaded.workouts.value.size)
+
+            // A normal .zwo import keeps the non-CyclingClaw source.
+            val local = repo.importZwo(ByteArrayInputStream(sampleZwo.toByteArray()), "local.zwo")
+            assertEquals(
+                WorkoutSource.IMPORTED_ZWO,
+                (local as WorkoutImportResult.Imported).definition.source
+            )
         } finally {
             dir.deleteRecursively()
         }

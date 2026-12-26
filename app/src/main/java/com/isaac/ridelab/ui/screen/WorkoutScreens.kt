@@ -14,8 +14,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ChatBubbleOutline
+import androidx.compose.material.icons.rounded.OpenWith
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material3.*
@@ -31,12 +34,14 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.isaac.ridelab.R
 import com.isaac.ridelab.ble.control.TrainerControlState
 import com.isaac.ridelab.ble.fec.TrainerErgProfile
 import com.isaac.ridelab.ui.theme.RideColors
 import com.isaac.ridelab.ui.theme.RideLabCard
+import com.isaac.ridelab.ui.theme.RideLabTopBar
 import com.isaac.ridelab.ui.theme.StatusPill
 import com.isaac.ridelab.workout.*
 
@@ -130,7 +135,7 @@ internal fun WorkoutLibraryScreen(ftp: FtpState, trainerReady: Boolean, close: (
         modifier = modifier.fillMaxSize(),
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            TopAppBar(
+            RideLabTopBar(
                 title = {
                     Text(
                         stringResource(definition?.id?.let(::workoutName) ?: R.string.workout_library),
@@ -141,15 +146,14 @@ internal fun WorkoutLibraryScreen(ftp: FtpState, trainerReady: Boolean, close: (
                     IconButton(onClick = { if (selected != null) selected = null else close() }) {
                         Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = stringResource(R.string.back))
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background)
+                }
             )
         }
     ) { innerPadding ->
         LazyColumn(
             Modifier.fillMaxSize().padding(innerPadding),
-            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             if (definition == null) {
                 item {
@@ -374,6 +378,96 @@ internal fun WorkoutProfileBar(
         }
         cursorX?.let { cx ->
             drawLine(cursorColor, Offset(cx, 0f), Offset(cx, size.height), strokeWidth = 2.dp.toPx())
+        }
+    }
+}
+
+/** Compact course-position HUD shown at the map slot during structured workouts. */
+@Composable
+internal fun WorkoutCourseHud(state: WorkoutState, modifier: Modifier = Modifier,
+    onScale: ((Float) -> Unit)? = null) {
+    val definition = state.definition ?: return
+    val step = state.step
+    val stepTotalMs = ((step?.durationSeconds ?: 1) * 1000L).coerceAtLeast(1L)
+    val stepProgress = (1f - state.remainingMs.toFloat() / stepTotalMs).coerceIn(0f, 1f)
+    val totalMs = definition.totalDurationSeconds * 1000L
+    val overallProgress = if (totalMs > 0L) (state.elapsedMs.toFloat() / totalMs).coerceIn(0f, 1f) else 0f
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.90f),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)),
+        tonalElevation = 0.dp,
+        shadowElevation = 8.dp,
+    ) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    workoutDisplayName(definition),
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (onScale != null) {
+                    IconButton(onClick = { onScale(0.87f) }, modifier = Modifier.size(24.dp)) {
+                        Icon(Icons.Rounded.Remove,
+                            contentDescription = stringResource(R.string.floating_window_zoom_out),
+                            modifier = Modifier.size(15.dp))
+                    }
+                    IconButton(onClick = { onScale(1.15f) }, modifier = Modifier.size(24.dp)) {
+                        Icon(Icons.Rounded.Add,
+                            contentDescription = stringResource(R.string.floating_window_zoom_in),
+                            modifier = Modifier.size(15.dp))
+                    }
+                }
+                Icon(
+                    Icons.Rounded.OpenWith, contentDescription = null,
+                    modifier = Modifier.size(16.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            WorkoutProfileBar(
+                definition = definition,
+                modifier = Modifier.fillMaxWidth().height(26.dp),
+                activeStepIndex = if (state.phase in setOf(WorkoutPhase.ACTIVE, WorkoutPhase.PAUSED))
+                    state.stepIndex else null,
+                activeStepFraction = stepProgress,
+            )
+            step?.let { current ->
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(
+                        stringResource(stepName(current.type)),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        stringResource(R.string.workout_index, state.stepIndex + 1, definition.steps.size),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Text(
+                    stringResource(R.string.workout_hud_step_remaining, workoutTime(state.remainingMs)),
+                    style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = FontFamily.Monospace,
+                )
+            }
+            LinearProgressIndicator(
+                progress = { overallProgress },
+                modifier = Modifier.fillMaxWidth().height(4.dp),
+            )
+            Text(
+                stringResource(R.string.workout_hud_total_progress,
+                    workoutTime(state.elapsedMs), workoutTime(totalMs)),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }

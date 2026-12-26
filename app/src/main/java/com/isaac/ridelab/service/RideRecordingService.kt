@@ -16,10 +16,19 @@ import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.isaac.ridelab.MainActivity
 import com.isaac.ridelab.RideLabApplication
+import com.isaac.ridelab.analytics.SimulationRideSettings
+import com.isaac.ridelab.analytics.VirtualDistanceCalculator
+import com.isaac.ridelab.analytics.VirtualDistanceTracker
+import com.isaac.ridelab.analytics.simulationSettingsFor
+import com.isaac.ridelab.data.model.SamplingRate
 import com.isaac.ridelab.R
 import com.isaac.ridelab.ble.ftms.FtmsClient
 import com.isaac.ridelab.ble.heartrate.HeartRateClient
 import com.isaac.ridelab.data.model.*
+import com.isaac.ridelab.data.repository.BuiltInSimulatedRoutes
+import kotlin.math.exp
+import kotlin.math.roundToInt
+import kotlin.math.sin
 import com.isaac.ridelab.locale.AppLocale
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -29,23 +38,34 @@ import com.isaac.ridelab.ble.fec.ThinkRiderX2MaxProfile
 import com.isaac.ridelab.ble.control.ControlOwner
 import com.isaac.ridelab.ble.control.ControlStatus
 
-/** Owns the only trainer and HR clients, including the pre-ride preview connection.
- * Starting a ride promotes this same instance; no GATT objects are migrated/recreated.
+/** Owns the only trainer, HR and two optional external power-meter clients, including the
+ * pre-ride preview connection. Starting a ride promotes this same instance; no GATT
+ * objects are migrated/recreated.
  */
 class RideRecordingService : Service() {
     private lateinit var trainer: FtmsClient
     private lateinit var heartRate: HeartRateClient
+    private lateinit var powerMeter1: FtmsClient
+    private lateinit var powerMeter2: FtmsClient
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val session = RideSession { disconnectAll() }
     val rideState get() = session.state
     val trainerState get() = trainer.state
     val heartRateState get() = heartRate.state
+    val powerMeter1State get() = powerMeter1.state
+    val powerMeter2State get() = powerMeter2.state
     private val trainerBudget = ReconnectBudget()
     private val hrBudget = ReconnectBudget()
+    private val powerMeter1Budget = ReconnectBudget()
+    private val powerMeter2Budget = ReconnectBudget()
     private var trainerRetry: Job? = null
     private var hrRetry: Job? = null
+    private var powerMeter1Retry: Job? = null
+    private var powerMeter2Retry: Job? = null
     private var trainerWanted: DiscoveredDevice? = null
     private var hrWanted: DiscoveredDevice? = null
+    private var powerMeter1Wanted: DiscoveredDevice? = null
+    private var powerMeter2Wanted: DiscoveredDevice? = null
     private var wakeLock: PowerManager.WakeLock? = null
     private val binder = LocalBinder()
     private val repository get() = (application as RideLabApplication).rideRepository
@@ -63,6 +83,7 @@ class RideRecordingService : Service() {
     private var workoutPreparing: Job? = null
     private var workoutJob: Job? = null
     private var pendingWorkout: WorkoutDefinition? = null
+    private var pendingSimulatedRoute: SimulatedRouteRef? = null
     private var startup: Job? = null
     private var recording: Job? = null
     private var finalizing: Job? = null
@@ -72,8 +93,19 @@ class RideRecordingService : Service() {
     private lateinit var recovery: Deferred<Unit>
     private val mutableOverlay = MutableStateFlow(RideOverlayState.OFF)
     val overlayState = mutableOverlay.asStateFlow()
+    private val mutableResumableRide = MutableStateFlow<ResumableRide?>(null)
+    val resumableRide = mutableResumableRide.asStateFlow()
+    private var pendingResumeRide: ResumableRide? = null
     private var overlayJob: Job? = null
     private var overlayWindow: RideOverlayWindow? = null
+    private var simulatedDeviceJob: Job? = null
+    private var virtualTracker: VirtualDistanceTracker? = null
+    private var activeSimulatedRoute: SimulatedRoute? = null
+    private var lastSimulationGradePct: Double? = null
+    private var lastSimulationSendAt: Long? = null
+    private var simulationCrr: Double = VirtualDistanceCalculator.CRR
+    private var simulationCdaM2: Double = VirtualDistanceCalculator.CDA_M2
+    private val samplingSettings by lazy { (application as RideLabApplication).samplingSettings }
 
     fun setOverlay(enabled: Boolean) {
         overlayJob?.cancel(); overlayJob = null
@@ -123,16 +155,28 @@ class RideRecordingService : Service() {
         super.onCreate()
         trainer = FtmsClient(this)
         heartRate = HeartRateClient(this)
+        powerMeter1 = FtmsClient(this)
+        powerMeter2 = FtmsClient(this)
         Log.i(TAG, "Service created; sole BLE owner")
         scope.launch { rideState.map { it.phase }.distinctUntilChanged().collect { if (!rideState.value.ongoing) setOverlay(false) } }
         recovery = scope.async {
             try {
-                val count = repository.recoverInterrupted()
-                Log.i(TAG, "Recording recovery abortedSessions=$count")
+                val active = repository.activeSession()
+                if (active != null) {
+                    val last = repository.historySamples(active.id).lastOrNull()
+                    val elapsed = maxOf(active.durationMillis, last?.elapsedMillis ?: 0L)
+                    mutableResumableRide.value = ResumableRide(
+                        sessionId = active.id,
+                        startTimeEpochMillis = active.startTimeEpochMillis,
+                        elapsedMillis = elapsed,
+                        simulatedRouteId = active.simulatedRouteId,
+                        simulatedRouteName = active.simulatedRouteName,
+                    )
+                    Log.i(TAG, "Resumable interrupted sessionId=${active.id} elapsedMs=$elapsed")
+                }
             } catch (error: Exception) {
                 if (error is CancellationException) throw error
-                Log.e(TAG, "Recording recovery failed", error)
-                // start() retries recovery and exposes any continuing failure through ride state.
+                Log.e(TAG, "Interrupted ride recovery failed", error)
             }
         }
         scope.launch {
@@ -157,6 +201,18 @@ class RideRecordingService : Service() {
                 stopRetainedPreviewIfDisconnected()
             }
         }
+        scope.launch {
+            powerMeter1.state.map { it.connection to it.issue?.reason }.distinctUntilChanged().collect { (connection, failure) ->
+                if (connection == ConnectionState.FAILED) reconnectPowerMeter1(failure)
+                stopRetainedPreviewIfDisconnected()
+            }
+        }
+        scope.launch {
+            powerMeter2.state.map { it.connection to it.issue?.reason }.distinctUntilChanged().collect { (connection, failure) ->
+                if (connection == ConnectionState.FAILED) reconnectPowerMeter2(failure)
+                stopRetainedPreviewIfDisconnected()
+            }
+        }
     }
 
     override fun onBind(intent: Intent) = binder
@@ -165,13 +221,78 @@ class RideRecordingService : Service() {
         if (trainer.state.value.isActive && trainer.state.value.device?.address == device.address) return
         workout.unavailable(rideClock())
         trainerRetry?.cancel(); trainerBudget.reset(); trainerWanted = device
-        trainer.connect(device)
+        if (device.address == SimulatedDevices.T3_ADDRESS) {
+            trainer.startSimulatedT3()
+            ensureSimulatedDeviceLoop()
+        } else trainer.connect(device)
     }
 
     fun connectHeartRate(device: DiscoveredDevice) {
         if (heartRate.state.value.isActive && heartRate.state.value.device?.address == device.address) return
         hrRetry?.cancel(); hrBudget.reset(); hrWanted = device
-        heartRate.connect(device)
+        if (device.address == SimulatedDevices.HEART_RATE_ADDRESS) {
+            heartRate.startSimulatedHeartRate()
+            ensureSimulatedDeviceLoop()
+        } else heartRate.connect(device)
+    }
+
+    fun connectPowerMeter1(device: DiscoveredDevice) {
+        if (powerMeter1.state.value.isActive && powerMeter1.state.value.device?.address == device.address) return
+        powerMeter1Retry?.cancel(); powerMeter1Budget.reset(); powerMeter1Wanted = device
+        if (device.address == SimulatedDevices.POWER_METER_1_ADDRESS) {
+            powerMeter1.startSimulatedPowerMeter(1)
+            ensureSimulatedDeviceLoop()
+        } else powerMeter1.connect(device)
+    }
+
+    fun connectPowerMeter2(device: DiscoveredDevice) {
+        if (powerMeter2.state.value.isActive && powerMeter2.state.value.device?.address == device.address) return
+        powerMeter2Retry?.cancel(); powerMeter2Budget.reset(); powerMeter2Wanted = device
+        if (device.address == SimulatedDevices.POWER_METER_2_ADDRESS) {
+            powerMeter2.startSimulatedPowerMeter(2)
+            ensureSimulatedDeviceLoop()
+        } else powerMeter2.connect(device)
+    }
+
+    /** Debug-only synthetic T3/HR stream (250 ms) used to exercise simulated-route rides. */
+    private fun ensureSimulatedDeviceLoop() {
+        if (simulatedDeviceJob?.isActive == true) return
+        simulatedDeviceJob = scope.launch {
+            val origin = SystemClock.elapsedRealtime()
+            while (isActive) {
+                val now = SystemClock.elapsedRealtime()
+                val second = (now - origin) / 1000.0
+                val trainerSimulated = trainer.state.value.isActive &&
+                    trainer.state.value.device?.address == SimulatedDevices.T3_ADDRESS
+                val heartRateSimulated = heartRate.state.value.isActive &&
+                    heartRate.state.value.device?.address == SimulatedDevices.HEART_RATE_ADDRESS
+                val powerMeter1Simulated = powerMeter1.state.value.isActive &&
+                    powerMeter1.state.value.device?.address == SimulatedDevices.POWER_METER_1_ADDRESS
+                val powerMeter2Simulated = powerMeter2.state.value.isActive &&
+                    powerMeter2.state.value.device?.address == SimulatedDevices.POWER_METER_2_ADDRESS
+                if (!trainerSimulated && !heartRateSimulated && !powerMeter1Simulated && !powerMeter2Simulated) break
+                if (trainerSimulated) {
+                    val power = (190.0 + 28.0 * sin(second / 7.0) + 6.0 * sin(second / 1.3))
+                        .roundToInt().coerceAtLeast(30)
+                    val cadence = 84.0 + 6.0 * sin(second / 9.0)
+                    val speed = 31.0 + 2.0 * sin(second / 8.0)
+                    trainer.updateSimulatedMetrics(now, power, cadence, speed)
+                }
+                if (heartRateSimulated) {
+                    val bpm = (134.0 + 12.0 * (1.0 - exp(-second / 70.0)) + 5.0 * sin(second / 5.0))
+                        .roundToInt().coerceIn(80, 190)
+                    heartRate.updateSimulatedHeartRate(now, bpm)
+                }
+                val simulatedBase = 190.0 + 28.0 * sin(second / 7.0) + 6.0 * sin(second / 1.3)
+                if (powerMeter1Simulated) {
+                    powerMeter1.updateSimulatedPowerMeter(now, (simulatedBase + 4.0).roundToInt())
+                }
+                if (powerMeter2Simulated) {
+                    powerMeter2.updateSimulatedPowerMeter(now, (simulatedBase + 1.0).roundToInt())
+                }
+                delay(250)
+            }
+        }
     }
 
     fun disconnectTrainer() {
@@ -187,7 +308,22 @@ class RideRecordingService : Service() {
         stopRetainedPreviewIfDisconnected()
     }
 
+    fun disconnectPowerMeter1() {
+        powerMeter1Wanted = null; powerMeter1Retry?.cancel(); powerMeter1Retry = null
+        powerMeter1.disconnect()
+        stopRetainedPreviewIfDisconnected()
+    }
+
+    fun disconnectPowerMeter2() {
+        powerMeter2Wanted = null; powerMeter2Retry?.cancel(); powerMeter2Retry = null
+        powerMeter2.disconnect()
+        stopRetainedPreviewIfDisconnected()
+    }
+
     fun setTargetPower(watts: Int) {
+        if (rideState.value.simulatedRoute != null) {
+            Log.w("RideLabWorkout", "ERG target blocked in simulated-route mode"); return
+        }
         if (workoutState.value.controlsTrainer || rideState.value.phase == RidePhase.STOPPING) {
             Log.w("RideLabWorkout", "Manual target blocked while workout owns trainer"); return
         }
@@ -200,6 +336,7 @@ class RideRecordingService : Service() {
         if (rideState.value.phase !in setOf(RidePhase.IDLE, RidePhase.ERROR) || workoutPreparing?.isActive == true ||
             rampReview.state.value?.phase == RampReviewPhase.APPLYING) return
         val definition = (application as RideLabApplication).workoutRepository.find(key) ?: return
+        pendingResumeRide = null
         if (!workout.prepare(definition)) return
         workoutPreparing = scope.launch {
             try {
@@ -208,6 +345,7 @@ class RideRecordingService : Service() {
                 if (!trainerControlReady) { workout.fail(WorkoutIssue.TRAINER_UNAVAILABLE); return@launch }
                 rampReview.clear()
                 pendingWorkout = definition
+                pendingSimulatedRoute = null
                 beginRide()
                 if (rideState.value.phase == RidePhase.ERROR) {
                     pendingWorkout = null; workout.fail(WorkoutIssue.RIDE_FAILED)
@@ -222,9 +360,15 @@ class RideRecordingService : Service() {
     fun pauseRide() {
         val now = SystemClock.elapsedRealtime()
         if (!session.pause(now)) return
-        workout.pause(rideClock(now))
         val epoch = System.currentTimeMillis()
         val clock = rideClock(now)
+        // Mirror the recorder's null-power pause boundary: the boundary sample
+        // still closes the ride up to the pause, then the next interval is skipped.
+        virtualTracker?.let { tracker ->
+            tracker.addSample(clock, null)
+            session.updateVirtualDistance(tracker.distanceMeters, tracker.lastSpeedKph)
+        }
+        workout.pause(clock)
         pauseCommit = scope.launch {
             try { recorder.pause(epoch, clock) }
             catch (e: CancellationException) { throw e }
@@ -262,9 +406,81 @@ class RideRecordingService : Service() {
 
     fun requestStart() {
         if (workoutState.value.controlsTrainer) return
-        workout.reset(); pendingWorkout = null
+        pendingResumeRide = null
+        workout.reset(); pendingWorkout = null; pendingSimulatedRoute = null
         beginRide()
     }
+
+    /** Start a map-guided ride: same recording service, but no ERG/workout ownership. */
+    fun requestSimulatedRoute(route: SimulatedRouteRef) {
+        if (rideState.value.phase !in setOf(RidePhase.IDLE, RidePhase.ERROR)) return
+        if (workoutState.value.controlsTrainer || workoutPreparing?.isActive == true) return
+        if (rampReview.state.value?.phase == RampReviewPhase.APPLYING) return
+        pendingResumeRide = null
+        workout.reset(); pendingWorkout = null
+        pendingSimulatedRoute = route
+        beginRide()
+    }
+
+    /** Explicit user action: rehydrate the interrupted ACTIVE session as a live ride. */
+    fun requestResumeInterruptedRide() {
+        val pending = mutableResumableRide.value ?: return
+        if (rideState.value.phase !in setOf(RidePhase.IDLE, RidePhase.ERROR)) return
+        if (workoutState.value.controlsTrainer || workoutPreparing?.isActive == true) return
+        if (rampReview.state.value?.phase == RampReviewPhase.APPLYING) return
+        workout.reset(); pendingWorkout = null; pendingSimulatedRoute = null
+        pendingResumeRide = pending
+        beginRide()
+    }
+
+    /** Explicit user action: resume an interrupted ride the history page exposes as ABORTED. */
+    fun requestResumeHistoryRide(sessionId: Long) {
+        if (rideState.value.phase !in setOf(RidePhase.IDLE, RidePhase.ERROR)) return
+        if (workoutState.value.controlsTrainer || workoutPreparing?.isActive == true) return
+        if (rampReview.state.value?.phase == RampReviewPhase.APPLYING) return
+        // A live interrupted ACTIVE session must be resumed or discarded first;
+        // reactivating another row would collide with the single active slot.
+        if (mutableResumableRide.value != null) return
+        scope.launch {
+            try {
+                val stored = repository.analyticsSession(sessionId) ?: return@launch
+                if (stored.status != com.isaac.ridelab.data.model.StoredRideStatus.ABORTED) return@launch
+                if (!repository.reactivateAbortedSession(sessionId)) {
+                    Log.w(TAG, "Could not reactivate aborted sessionId=$sessionId")
+                    return@launch
+                }
+                val samples = repository.historySamples(sessionId)
+                val elapsed = maxOf(stored.durationMillis, samples.lastOrNull()?.elapsedMillis ?: 0L)
+                pendingResumeRide = ResumableRide(
+                    sessionId = sessionId,
+                    startTimeEpochMillis = stored.startTimeEpochMillis,
+                    elapsedMillis = elapsed,
+                    simulatedRouteId = stored.simulatedRouteId,
+                    simulatedRouteName = stored.simulatedRouteName,
+                )
+                workout.reset(); pendingWorkout = null; pendingSimulatedRoute = null
+                beginRide()
+            } catch (error: CancellationException) { throw error }
+            catch (error: Exception) { Log.e(TAG, "Could not resume aborted sessionId=$sessionId", error) }
+        }
+    }
+
+    /** Explicit user action: abandon the interrupted ACTIVE session. */
+    fun discardInterruptedRide() {
+        if (rideState.value.phase !in setOf(RidePhase.IDLE, RidePhase.ERROR)) return
+        scope.launch {
+            try {
+                repository.recoverInterrupted()
+                pendingResumeRide = null
+                mutableResumableRide.value = null
+                Log.i(TAG, "Discarded interrupted ride")
+            } catch (error: Exception) {
+                if (error is CancellationException) throw error
+                Log.e(TAG, "Could not discard interrupted ride", error)
+            }
+        }
+    }
+
     private fun beginRide() {
         if (!session.begin()) return
         recordingError = null
@@ -278,7 +494,8 @@ class RideRecordingService : Service() {
             session.fail(RideError.NOTIFICATIONS_DISABLED); return
         }
         try {
-            ContextCompat.startForegroundService(this, Intent(this, RideRecordingService::class.java).setAction(START))
+            val action = if (pendingResumeRide != null) RESUME else START
+            ContextCompat.startForegroundService(this, Intent(this, RideRecordingService::class.java).setAction(action))
         } catch (error: RuntimeException) {
             Log.e(TAG, "Foreground service start failed", error)
             session.fail(RideError.START_FAILED)
@@ -287,9 +504,16 @@ class RideRecordingService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == END) { endRide(); return START_NOT_STICKY }
-        if (intent?.action != START || rideState.value.phase != RidePhase.STARTING) {
+        val action = intent?.action
+        if (action == END) { endRide(); return START_NOT_STICKY }
+        if ((action != START && action != RESUME) || rideState.value.phase != RidePhase.STARTING) {
             if (!session.keepsConnections) stopSelf()
+            return START_NOT_STICKY
+        }
+        val resuming = if (action == RESUME) pendingResumeRide else null
+        if (action == RESUME && resuming == null) {
+            Log.e(TAG, "Resume requested without a saved interrupted ride")
+            session.fail(RideError.START_FAILED)
             return START_NOT_STICKY
         }
         try {
@@ -303,32 +527,8 @@ class RideRecordingService : Service() {
             startup = scope.launch {
                 try {
                     recovery.await()
-                    val start = startedAt
-                    val trainerDevice = trainer.state.value.device
-                    val hrDevice = heartRate.state.value.device
-                    val id = recorder.start(com.isaac.ridelab.data.model.RideSession(
-                        startTimeEpochMillis = startEpoch, trainerName = trainerDevice?.name,
-                        trainerAddress = trainerDevice?.address, heartRateSensorName = hrDevice?.name,
-                        heartRateSensorAddress = hrDevice?.address), start)
-                    ensureActive()
-                    if (rideState.value.phase == RidePhase.STOPPING) return@launch
-                    trainerBudget.reset(); hrBudget.reset()
-                    session.activate(start, id)
-                    updateNotification()
-                    Log.i(TAG, "Ride ACTIVE sessionId=$id startedAtElapsedMs=$start trainer=${trainerDevice?.address} hr=${hrDevice?.address}")
-                    pendingWorkout?.let { definition ->
-                        pendingWorkout = null
-                        val snapshot = repository.analyticsSession(id)?.analyticsFtpWatts
-                        if (!workout.start(snapshot, SystemClock.elapsedRealtime(), start)) {
-                            Log.e("RideLabWorkout", "Workout refused phase=${workoutState.value.phase} issue=${workoutState.value.issue}")
-                            endRide(); return@launch
-                        }
-                        Log.i("RideLabWorkout", "Started id=${definition.id} session=$id ftpSnapshot=$snapshot")
-                        startWorkoutLoop()
-                    }
-                    startRecordingLoop(start, id)
-                    if (trainer.state.value.connection == ConnectionState.FAILED) reconnectTrainer(trainer.state.value.issue?.reason)
-                    if (heartRate.state.value.connection == ConnectionState.FAILED) reconnectHeartRate(heartRate.state.value.issue?.reason)
+                    if (resuming != null) resumeInterruptedRide(resuming, startedAt)
+                    else startNewRide(startedAt, startEpoch)
                 } catch (error: Exception) {
                     if (error is CancellationException) throw error
                     recordingFailure(error)
@@ -342,8 +542,138 @@ class RideRecordingService : Service() {
             releaseWakeLock()
             stopSelf()
         }
-        // A killed process is recovered as ABORTED; never restart or replay control automatically.
+        // An interrupted ACTIVE session is preserved in Room as resumable, never replayed automatically.
         return START_NOT_STICKY
+    }
+
+    private suspend fun startNewRide(start: Long, startEpoch: Long) {
+        val trainerDevice = trainer.state.value.device
+        val hrDevice = heartRate.state.value.device
+        val routeForThisRide = pendingSimulatedRoute
+        val simulationSetup = routeForThisRide?.let {
+            (application as RideLabApplication).simulationSetupSettings.read()
+        }
+        val id = recorder.start(com.isaac.ridelab.data.model.RideSession(
+            startTimeEpochMillis = startEpoch, trainerName = trainerDevice?.name,
+            trainerAddress = trainerDevice?.address, heartRateSensorName = hrDevice?.name,
+            heartRateSensorAddress = hrDevice?.address,
+            simulatedRouteId = routeForThisRide?.id,
+            simulatedRouteName = routeForThisRide?.name,
+            simulationBikeWeightKg = simulationSetup?.bikeWeightKg,
+            simulationTirePressurePsi = simulationSetup?.tirePressurePsi,
+            simulationCdaM2 = simulationSetup?.cdaM2), start)
+        currentCoroutineContext().ensureActive()
+        if (rideState.value.phase == RidePhase.STOPPING) return
+        trainerBudget.reset(); hrBudget.reset()
+        pendingResumeRide = null
+        mutableResumableRide.value = null
+        pendingSimulatedRoute = null
+        session.activate(start, id)
+        if (routeForThisRide != null) session.setSimulatedRoute(routeForThisRide)
+        val simulatedRoute = routeForThisRide?.let { ref ->
+            try { BuiltInSimulatedRoutes.loadById(application, ref.id) }
+            catch (cancelled: CancellationException) { throw cancelled }
+            catch (error: Exception) { Log.e(TAG, "Could not load route grade id=${ref.id}", error); null }
+        }
+        val startedSession = repository.analyticsSession(id)
+        val setup = startedSession?.let(::simulationSettingsFor) ?: SimulationRideSettings()
+        simulationCrr = setup.crr
+        simulationCdaM2 = setup.cdaM2
+        virtualTracker = startedSession?.bodyWeightKg
+            ?.takeIf { it.isFinite() && it in 20.0..300.0 }
+            ?.let { weight -> VirtualDistanceTracker(weight,
+                simulatedRoute?.let { route -> route::gradePctAt },
+                setup.bikeWeightKg, setup.crr, setup.cdaM2) }
+        activeSimulatedRoute = simulatedRoute
+        lastSimulationGradePct = null
+        lastSimulationSendAt = null
+        session.updateVirtualDistance(virtualTracker?.distanceMeters)
+        updateNotification()
+        Log.i(TAG, "Ride ACTIVE sessionId=$id startedAtElapsedMs=$start trainer=${trainerDevice?.address} hr=${hrDevice?.address}")
+        pendingWorkout?.let { definition ->
+            pendingWorkout = null
+            val snapshot = repository.analyticsSession(id)?.analyticsFtpWatts
+            if (!workout.start(snapshot, SystemClock.elapsedRealtime(), start)) {
+                Log.e("RideLabWorkout", "Workout refused phase=${workoutState.value.phase} issue=${workoutState.value.issue}")
+                endRide(); return
+            }
+            Log.i("RideLabWorkout", "Started id=${definition.id} session=$id ftpSnapshot=$snapshot")
+            startWorkoutLoop()
+        }
+        startRecordingLoop(start, id)
+        reconnectFailedRoles()
+    }
+
+    /**
+     * Continue the same Room session. The recorded duration becomes the new
+     * timer base (outage time is not counted), and the existing sample history
+     * is replayed into the virtual-distance tracker so simulated progress and
+     * gradient resume where the rider left off.
+     */
+    private suspend fun resumeInterruptedRide(pending: ResumableRide, start: Long) {
+        val stored = repository.analyticsSession(pending.sessionId)
+        if (stored == null || stored.status != com.isaac.ridelab.data.model.StoredRideStatus.ACTIVE) {
+            mutableResumableRide.value = null
+            pendingResumeRide = null
+            throw IllegalStateException("Interrupted session ${pending.sessionId} is no longer resumable")
+        }
+        val samples = repository.historySamples(stored.id)
+        val lastElapsed = maxOf(stored.durationMillis, samples.lastOrNull()?.elapsedMillis ?: 0L)
+        val lastEpoch = samples.lastOrNull()?.timestampEpochMillis ?: stored.startTimeEpochMillis
+        if (!recorder.resume(stored, lastEpoch, start)) {
+            throw IllegalStateException("Could not resume recorder session ${stored.id}")
+        }
+        currentCoroutineContext().ensureActive()
+        if (rideState.value.phase == RidePhase.STOPPING) return
+
+        val routeRef = stored.simulatedRouteId?.let { id ->
+            SimulatedRouteRef(id, stored.simulatedRouteName ?: id, 0.0)
+        }
+        val simulatedRoute = routeRef?.let { ref ->
+            try { BuiltInSimulatedRoutes.loadById(application, ref.id) }
+            catch (cancelled: CancellationException) { throw cancelled }
+            catch (error: Exception) { Log.e(TAG, "Could not load route grade id=${ref.id}", error); null }
+        }
+        val setup = simulationSettingsFor(stored)
+        simulationCrr = setup.crr
+        simulationCdaM2 = setup.cdaM2
+        val restoredTracker = stored.bodyWeightKg
+            ?.takeIf { it.isFinite() && it in 20.0..300.0 }
+            ?.let { weight ->
+                VirtualDistanceTracker(weight,
+                    simulatedRoute?.let { route -> route::gradePctAt },
+                    setup.bikeWeightKg, setup.crr, setup.cdaM2).also { tracker ->
+                    for (sample in samples) tracker.addSample(sample.elapsedMillis, sample.trainerPowerWatts)
+                }
+            }
+        virtualTracker = restoredTracker
+        activeSimulatedRoute = simulatedRoute
+        lastSimulationGradePct = null
+        lastSimulationSendAt = null
+        trainerBudget.reset(); hrBudget.reset()
+        pendingResumeRide = null
+        pendingWorkout = null
+        pendingSimulatedRoute = null
+        session.restoreInterrupted(
+            nowMs = start,
+            sessionId = stored.id,
+            elapsedMillis = lastElapsed,
+            simulatedRoute = simulatedRoute?.ref() ?: routeRef,
+            virtualDistanceMeters = restoredTracker?.distanceMeters,
+            virtualSpeedKph = restoredTracker?.lastSpeedKph,
+        )
+        mutableResumableRide.value = null
+        updateNotification()
+        Log.i(TAG, "Ride RESUMED sessionId=${stored.id} elapsedMs=$lastElapsed trainer=${trainer.state.value.device?.address}")
+        startRecordingLoop(start - lastElapsed, stored.id)
+        reconnectFailedRoles()
+    }
+
+    private fun reconnectFailedRoles() {
+        if (trainer.state.value.connection == ConnectionState.FAILED) reconnectTrainer(trainer.state.value.issue?.reason)
+        if (heartRate.state.value.connection == ConnectionState.FAILED) reconnectHeartRate(heartRate.state.value.issue?.reason)
+        if (powerMeter1.state.value.connection == ConnectionState.FAILED) reconnectPowerMeter1(powerMeter1.state.value.issue?.reason)
+        if (powerMeter2.state.value.connection == ConnectionState.FAILED) reconnectPowerMeter2(powerMeter2.state.value.issue?.reason)
     }
 
     fun endRide() {
@@ -366,6 +696,7 @@ class RideRecordingService : Service() {
                 recordingError?.let { throw it }
                 val id = checkNotNull(recorder.complete(last, endEpoch, recordingEnd))
                 Log.i(TAG, "Recording COMPLETED sessionId=$id endEpoch=$endEpoch")
+                resetSimulationResistance()
                 if (isRamp) {
                     try {
                         val rows = repository.historySamples(id)
@@ -382,6 +713,7 @@ class RideRecordingService : Service() {
             } catch (error: Exception) {
                 if (error is CancellationException) throw error
                 Log.e(TAG, "Recording completion failed", error)
+                resetSimulationResistance()
                 session.fail(RideError.RECORDING_FAILED)
             } finally { if (!destroyed) stopRideWork() }
         }
@@ -389,8 +721,9 @@ class RideRecordingService : Service() {
 
     private fun stopRideWork() {
         releaseWakeLock()
-        trainerRetry?.cancel(); hrRetry?.cancel()
-        if (rideState.value.phase == RidePhase.IDLE && (trainer.state.value.isActive || heartRate.state.value.isActive)) {
+        trainerRetry?.cancel(); hrRetry?.cancel(); powerMeter1Retry?.cancel(); powerMeter2Retry?.cancel()
+        if (rideState.value.phase == RidePhase.IDLE && (trainer.state.value.isActive || heartRate.state.value.isActive ||
+                powerMeter1.state.value.isActive || powerMeter2.state.value.isActive)) {
             retainingConnections = true
             updateNotification()
             Log.i(TAG, "Recording stopped; existing GATT retained in connectedDevice foreground service")
@@ -403,7 +736,8 @@ class RideRecordingService : Service() {
     }
 
     private fun stopRetainedPreviewIfDisconnected() {
-        if (!retainingConnections || trainer.state.value.isActive || heartRate.state.value.isActive) return
+        if (!retainingConnections || trainer.state.value.isActive || heartRate.state.value.isActive ||
+            powerMeter1.state.value.isActive || powerMeter2.state.value.isActive) return
         retainingConnections = false
         session.releasePreview()
         stopForeground(STOP_FOREGROUND_REMOVE)
@@ -416,7 +750,46 @@ class RideRecordingService : Service() {
             notification())
     }
 
-    private fun liveSnapshot(nowMs: Long) = LiveRideData.snapshot(trainer.state.value, heartRate.state.value, nowMs)
+    private fun liveSnapshot(nowMs: Long) = LiveRideData.snapshot(
+        trainer.state.value, heartRate.state.value, nowMs,
+        powerMeter1.state.value, powerMeter2.state.value,
+    )
+
+    /** Send grade-driven resistance while simulating; throttle to avoid a BLE command per sample. */
+    private fun maybeUpdateSimulationGrade(distanceMeters: Double) {
+        val route = activeSimulatedRoute ?: return
+        if (rideState.value.phase != RidePhase.ACTIVE) return
+        if (!trainer.state.value.capabilities.indoorSimulation) return
+        val now = SystemClock.elapsedRealtime()
+        val grade = route.gradePctAt(distanceMeters)
+        val lastGrade = lastSimulationGradePct
+        val lastAt = lastSimulationSendAt
+        val due = lastGrade == null || kotlin.math.abs(grade - lastGrade) >= 0.1 ||
+            lastAt == null || now - lastAt >= 10_000L
+        if (!due || (lastAt != null && now - lastAt < 1_000L)) return
+        lastSimulationSendAt = now
+        if (trainer.setSimulationGrade(grade, simulationCrr, simulationCdaM2)) {
+            lastSimulationGradePct = grade
+            Log.i(TAG, "Simulation grade sent gradePct=$grade distanceMeters=$distanceMeters")
+        } else {
+            Log.w(TAG, "Simulation grade rejected gradePct=$grade control=${trainer.state.value.control.status}")
+        }
+    }
+
+    /** Leave the trainer on flat simulation resistance when a simulated ride stops. */
+    private fun resetSimulationResistance() {
+        if (activeSimulatedRoute == null) return
+        activeSimulatedRoute = null
+        lastSimulationGradePct = null
+        lastSimulationSendAt = null
+        if (trainer.state.value.capabilities.indoorSimulation) {
+            if (!trainer.setSimulationGrade(0.0, simulationCrr, simulationCdaM2)) {
+                Log.w(TAG, "Simulation reset grade rejected control=${trainer.state.value.control.status}")
+            }
+        }
+        simulationCrr = VirtualDistanceCalculator.CRR
+        simulationCdaM2 = VirtualDistanceCalculator.CDA_M2
+    }
 
     private fun startRecordingLoop(start: Long, id: Long) {
         recording = scope.launch {
@@ -425,12 +798,22 @@ class RideRecordingService : Service() {
                     val now = SystemClock.elapsedRealtime()
                     if (rideState.value.phase == RidePhase.ACTIVE) {
                         pauseCommit?.join()
-                        if (rideState.value.phase == RidePhase.ACTIVE)
-                            recorder.sample(liveSnapshot(now), System.currentTimeMillis(), rideClock(now))
+                        if (rideState.value.phase == RidePhase.ACTIVE) {
+                            val snapshot = liveSnapshot(now)
+                            val elapsed = rideClock(now)
+                            val saved = recorder.sample(snapshot, System.currentTimeMillis(), elapsed)
+                            val tracker = virtualTracker
+                            if (saved && tracker != null) {
+                                tracker.addSample(elapsed, snapshot.trainerPowerWatts)
+                                session.updateVirtualDistance(tracker.distanceMeters, tracker.lastSpeedKph)
+                                maybeUpdateSimulationGrade(tracker.distanceMeters)
+                            }
+                        }
                     }
-                    // Schedule the next second, skipping missed slots rather than fabricating catch-up samples.
+                    // Schedule the next slot for the current 1–4 Hz setting, skipping
+                    // missed slots rather than fabricating catch-up samples.
                     val after = SystemClock.elapsedRealtime()
-                    val next = start + ((after - start) / 1_000 + 1) * 1_000
+                    val next = SamplingRate.nextSampleAt(start, after, samplingSettings.readHz())
                     delay((next - after).coerceAtLeast(1))
                 }
             } catch (error: Exception) {
@@ -468,11 +851,14 @@ class RideRecordingService : Service() {
         Log.e(TAG, "Recording failed; aborting ride", error)
         session.beginStop()
         try { recorder.abort() } catch (abortError: Exception) { Log.e(TAG, "Recording abort failed; recover on next start", abortError) }
+        resetSimulationResistance()
         session.fail(RideError.RECORDING_FAILED)
         stopRideWork()
     }
 
-    private fun disconnectAll() { disconnectTrainer(); disconnectHeartRate() }
+    private fun disconnectAll() {
+        disconnectTrainer(); disconnectHeartRate(); disconnectPowerMeter1(); disconnectPowerMeter2()
+    }
 
     private fun reconnectTrainer(failure: GattFailure?) {
         val device = trainerWanted ?: return
@@ -496,6 +882,32 @@ class RideRecordingService : Service() {
             if (rideState.value.ongoing && hrWanted == device && !heartRate.state.value.isActive) {
                 Log.i(TAG, "Reconnect invoked role=heartRate address=${device.address}")
                 heartRate.connect(device)
+            }
+        }
+    }
+
+    private fun reconnectPowerMeter1(failure: GattFailure?) {
+        val device = powerMeter1Wanted ?: return
+        if (powerMeter1Retry?.isActive == true || !powerMeter1Budget.take(rideState.value.ongoing, failure)) return
+        Log.w(TAG, "Reconnect scheduled role=powerMeter1 address=${device.address} delayMs=3000 attempt=1/1")
+        powerMeter1Retry = scope.launch {
+            delay(3_000)
+            if (rideState.value.ongoing && powerMeter1Wanted == device && !powerMeter1.state.value.isActive) {
+                Log.i(TAG, "Reconnect invoked role=powerMeter1 address=${device.address}")
+                powerMeter1.connect(device)
+            }
+        }
+    }
+
+    private fun reconnectPowerMeter2(failure: GattFailure?) {
+        val device = powerMeter2Wanted ?: return
+        if (powerMeter2Retry?.isActive == true || !powerMeter2Budget.take(rideState.value.ongoing, failure)) return
+        Log.w(TAG, "Reconnect scheduled role=powerMeter2 address=${device.address} delayMs=3000 attempt=1/1")
+        powerMeter2Retry = scope.launch {
+            delay(3_000)
+            if (rideState.value.ongoing && powerMeter2Wanted == device && !powerMeter2.state.value.isActive) {
+                Log.i(TAG, "Reconnect invoked role=powerMeter2 address=${device.address}")
+                powerMeter2.connect(device)
             }
         }
     }
@@ -549,12 +961,10 @@ class RideRecordingService : Service() {
         destroyed = true
         Log.i(TAG, "Service destroyed phase=${rideState.value.phase}")
         scope.cancel()
-        // Best effort for detectable destruction. Process death is handled by DB recovery next launch.
-        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
-            try { recorder.abort() } catch (error: Exception) { Log.e(TAG, "Recording destruction abort failed", error) }
-        }
+        // Preserve any ACTIVE session so it can be explicitly resumed on the next
+        // service creation. Explicit End/failed completion has already finalized it.
         session.end()
-        trainer.close(); heartRate.close()
+        trainer.close(); heartRate.close(); powerMeter1.close(); powerMeter2.close()
         releaseWakeLock()
         super.onDestroy()
     }
@@ -564,6 +974,7 @@ class RideRecordingService : Service() {
         const val CHANNEL = "active_ride"
         const val NOTIFICATION_ID = 601
         const val START = "com.isaac.ridelab.START_RIDE"
+        const val RESUME = "com.isaac.ridelab.RESUME_RIDE"
         const val END = "com.isaac.ridelab.END_RIDE"
     }
 }

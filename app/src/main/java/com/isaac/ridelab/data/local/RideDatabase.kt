@@ -5,10 +5,38 @@ import androidx.room.RoomDatabase
 import com.isaac.ridelab.data.model.RideSession
 import com.isaac.ridelab.data.model.RideSample
 
-@Database(entities = [RideSession::class, RideSample::class], version = 3, exportSchema = true)
+@Database(entities = [RideSession::class, RideSample::class], version = 8, exportSchema = true)
 abstract class RideDatabase : RoomDatabase() {
     abstract fun rides(): RideDao
     companion object {
+        val MIGRATION_7_8 = object : androidx.room.migration.Migration(7, 8) {
+            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE ride_sessions ADD COLUMN simulationCdaM2 REAL")
+                // Rows recorded before CdA was configurable used the 0.2227 model.
+                db.execSQL("UPDATE ride_sessions SET simulationCdaM2 = 0.2227")
+            }
+        }
+        val MIGRATION_6_7 = object : androidx.room.migration.Migration(6, 7) {
+            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE ride_samples ADD COLUMN externalPowerWatts2 INTEGER")
+            }
+        }
+        val MIGRATION_5_6 = object : androidx.room.migration.Migration(5, 6) {
+            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE ride_sessions ADD COLUMN simulatedRouteName TEXT")
+            }
+        }
+        val MIGRATION_4_5 = object : androidx.room.migration.Migration(4, 5) {
+            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE ride_sessions ADD COLUMN simulationBikeWeightKg REAL")
+                db.execSQL("ALTER TABLE ride_sessions ADD COLUMN simulationTirePressurePsi REAL")
+            }
+        }
+        val MIGRATION_3_4 = object : androidx.room.migration.Migration(3, 4) {
+            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE ride_sessions ADD COLUMN simulatedRouteId TEXT")
+            }
+        }
         val MIGRATION_2_3 = object : androidx.room.migration.Migration(2, 3) {
             override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE ride_sessions ADD COLUMN bodyWeightKg REAL")

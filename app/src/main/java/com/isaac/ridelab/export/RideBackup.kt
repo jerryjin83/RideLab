@@ -1,5 +1,6 @@
 package com.isaac.ridelab.export
 
+import com.isaac.ridelab.analytics.VirtualDistanceCalculator
 import com.isaac.ridelab.data.model.*
 import java.io.*
 import java.security.MessageDigest
@@ -18,7 +19,7 @@ object RideBackup {
         require(rides.size <= 100_000 && rides.sumOf { it.samples.size.toLong() } <= 2_000_000)
         val bytes = ByteArrayOutputStream()
         DataOutputStream(bytes).use { out ->
-            out.writeUTF("RideLab history"); out.writeInt(1); out.writeInt(rides.size)
+            out.writeUTF("RideLab history"); out.writeInt(6); out.writeInt(rides.size)
             rides.forEach { ride ->
                 validate(ride)
                 val s = ride.session
@@ -27,6 +28,11 @@ object RideBackup {
                 out.string(s.trainerName); out.string(s.trainerAddress)
                 out.string(s.heartRateSensorName); out.string(s.heartRateSensorAddress)
                 out.intOrNull(s.lastTargetPowerWatts); out.intOrNull(s.analyticsFtpWatts); out.doubleOrNull(s.bodyWeightKg)
+                out.string(s.simulatedRouteId)
+                out.string(s.simulatedRouteName)
+                out.doubleOrNull(s.simulationBikeWeightKg)
+                out.doubleOrNull(s.simulationTirePressurePsi)
+                out.doubleOrNull(s.simulationCdaM2)
                 out.writeInt(ride.samples.size)
                 ride.samples.forEach { p ->
                     out.writeLong(p.timestampEpochMillis); out.writeLong(p.elapsedMillis)
@@ -34,6 +40,7 @@ object RideBackup {
                     out.intOrNull(p.heartRateBpm); out.intOrNull(p.targetPowerWatts)
                     out.intOrNull(p.externalPowerWatts); out.doubleOrNull(p.speedKph); out.doubleOrNull(p.resistanceLevel)
                     out.string(p.trainerAddress); out.string(p.heartRateSensorAddress)
+                    out.intOrNull(p.externalPowerWatts2)
                 }
                 require(bytes.size() <= MAX_BYTES)
             }
@@ -58,7 +65,8 @@ object RideBackup {
         val data = bytes.copyOf(bytes.size - 32)
         require(MessageDigest.isEqual(digest(data), bytes.copyOfRange(data.size, bytes.size)))
         return DataInputStream(ByteArrayInputStream(data)).use { reader ->
-            require(reader.readUTF() == "RideLab history" && reader.readInt() == 1)
+            require(reader.readUTF() == "RideLab history")
+            val format = reader.readInt().also { require(it in 1..6) }
             val count = reader.readInt().also { require(it in 0..100_000) }
             var total = 0L
             val rides = List(count) {
@@ -68,14 +76,22 @@ object RideBackup {
                     trainerName = reader.string(), trainerAddress = reader.string(),
                     heartRateSensorName = reader.string(), heartRateSensorAddress = reader.string(),
                     lastTargetPowerWatts = reader.intOrNull(), analyticsFtpWatts = reader.intOrNull(),
-                    bodyWeightKg = reader.doubleOrNull(), activeSlot = null)
+                    bodyWeightKg = reader.doubleOrNull(),
+                    simulatedRouteId = if (format >= 2) reader.string() else null,
+                    simulatedRouteName = if (format >= 4) reader.string() else null,
+                    simulationBikeWeightKg = if (format >= 3) reader.doubleOrNull() else null,
+                    simulationTirePressurePsi = if (format >= 3) reader.doubleOrNull() else null,
+                    simulationCdaM2 = if (format >= 6) reader.doubleOrNull()
+                    else VirtualDistanceCalculator.LEGACY_CDA_M2,
+                    activeSlot = null)
                 val samplesCount = reader.readInt().also {
                     require(it >= 0); total += it; require(total <= 2_000_000)
                 }
                 val samples = List(samplesCount) {
-                    RideSample(0, reader.readLong(), reader.readLong(),
+                    val sample = RideSample(0, reader.readLong(), reader.readLong(),
                         reader.intOrNull(), reader.doubleOrNull(), reader.intOrNull(), reader.intOrNull(),
                         reader.intOrNull(), reader.doubleOrNull(), reader.doubleOrNull(), reader.string(), reader.string())
+                    if (format >= 5) sample.copy(externalPowerWatts2 = reader.intOrNull()) else sample
                 }
                 BackupRide(session, samples).also(::validate)
             }
@@ -95,6 +111,14 @@ object RideBackup {
         require(s.endTimeEpochMillis == null || s.endTimeEpochMillis >= s.startTimeEpochMillis)
         require(s.bodyWeightKg == null || (s.bodyWeightKg.isFinite() && s.bodyWeightKg > 0))
         require(s.analyticsFtpWatts == null || s.analyticsFtpWatts > 0)
+        require(s.simulatedRouteId == null || s.simulatedRouteId.isNotBlank())
+        require(s.simulatedRouteName == null || s.simulatedRouteName.isNotBlank())
+        require(s.simulationBikeWeightKg == null ||
+            VirtualDistanceCalculator.validBikeWeightKg(s.simulationBikeWeightKg) != null)
+        require(s.simulationTirePressurePsi == null ||
+            VirtualDistanceCalculator.validTirePressurePsi(s.simulationTirePressurePsi) != null)
+        require(s.simulationCdaM2 == null ||
+            VirtualDistanceCalculator.validCdaM2(s.simulationCdaM2) != null)
         var previous = -1L
         ride.samples.forEach {
             require(it.elapsedMillis > previous && it.elapsedMillis <= s.durationMillis)

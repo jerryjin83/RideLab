@@ -5,13 +5,14 @@ import com.isaac.ridelab.locale.AppLocale
 
 class RideLabApplication : Application() {
     val rideDatabase by lazy {
-        androidx.room.Room.databaseBuilder(this, com.isaac.ridelab.data.local.RideDatabase::class.java, "ridelab.db").addMigrations(com.isaac.ridelab.data.local.RideDatabase.MIGRATION_1_2, com.isaac.ridelab.data.local.RideDatabase.MIGRATION_2_3).build()
+        androidx.room.Room.databaseBuilder(this, com.isaac.ridelab.data.local.RideDatabase::class.java, "ridelab.db").addMigrations(com.isaac.ridelab.data.local.RideDatabase.MIGRATION_1_2, com.isaac.ridelab.data.local.RideDatabase.MIGRATION_2_3, com.isaac.ridelab.data.local.RideDatabase.MIGRATION_3_4, com.isaac.ridelab.data.local.RideDatabase.MIGRATION_4_5, com.isaac.ridelab.data.local.RideDatabase.MIGRATION_5_6, com.isaac.ridelab.data.local.RideDatabase.MIGRATION_6_7, com.isaac.ridelab.data.local.RideDatabase.MIGRATION_7_8).build()
     }
     val weightSettings by lazy { com.isaac.ridelab.data.repository.WeightSettings(this) }
+    val samplingSettings by lazy { com.isaac.ridelab.data.repository.SamplingSettings(this) }
+    val simulatedRouteStore by lazy { com.isaac.ridelab.data.repository.SimulatedRouteStore(this) }
+    val simulationSetupSettings by lazy { com.isaac.ridelab.data.repository.SimulationSetupSettings(this) }
     val ftpSettings by lazy { com.isaac.ridelab.data.repository.FtpSettings(this) }
-    val aiSettingsStore by lazy { com.isaac.ridelab.ai.EncryptedAiSettingsStore(this) }
-    val aiRideData by lazy { com.isaac.ridelab.data.repository.AiRideDataRepository(
-        rideDatabase, rideRepository, ftpSettings::read, weightSettings::read) }
+    val cyclingClawAccountStore by lazy { com.isaac.ridelab.data.repository.CyclingClawAccountStore(this) }
     val rampReview by lazy { com.isaac.ridelab.workout.RampResultReview(ftpSettings::save) }
     val workoutRepository by lazy { com.isaac.ridelab.data.repository.WorkoutRepository(this) }
     val rideRepository by lazy { com.isaac.ridelab.data.repository.RoomRideRepository(rideDatabase.rides(), ftpSettings::read, weightSettings::read) }

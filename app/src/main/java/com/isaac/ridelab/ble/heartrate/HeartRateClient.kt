@@ -12,6 +12,7 @@ import android.os.SystemClock
 import android.util.Log
 import androidx.core.content.ContextCompat
 import com.isaac.ridelab.ble.BleUuids
+import com.isaac.ridelab.data.model.SimulatedDevices
 import com.isaac.ridelab.data.model.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -25,6 +26,7 @@ class HeartRateClient(context: Context) {
     private val handler = Handler(Looper.getMainLooper())
     private val mutableState = MutableStateFlow(HeartRateState())
     val state = mutableState.asStateFlow()
+    private var simulated = false
     private var gatt: BluetoothGatt? = null
     private var measurement: BluetoothGattCharacteristic? = null
     private var pendingCccd: BluetoothGattDescriptor? = null
@@ -194,7 +196,34 @@ class HeartRateClient(context: Context) {
         return clean
     }
 
+    /** Debug-only synthetic heart-rate sensor. It never opens a GATT connection. */
+    fun startSimulatedHeartRate() {
+        if (closed) return
+        if (state.value.isActive) disconnect()
+        simulated = true
+        mutableState.value = HeartRateState(
+            device = SimulatedDevices.heartRate,
+            connection = ConnectionState.STREAMING,
+            discoveryComplete = true,
+            serviceFound = true,
+            measurementFound = true
+        )
+        Log.i(TAG, "Simulated heart rate connected address=${SimulatedDevices.HEART_RATE_ADDRESS}")
+    }
+
+    /** Debug-only heart-rate sample from the simulator loop (main thread). */
+    fun updateSimulatedHeartRate(nowMs: Long, bpm: Int) {
+        if (!simulated) return
+        mutableState.value = state.value.copy(heartRateBpm = bpm, receivedAtMs = nowMs, packetError = null)
+    }
+
     fun disconnect() {
+        if (simulated) {
+            simulated = false
+            mutableState.value = state.value.copy(connection = ConnectionState.DISCONNECTED,
+                heartRateBpm = null, receivedAtMs = null, packetError = null, issue = null)
+            return
+        }
         if (gatt != null) Log.i(TAG, "Disconnect requested address=${state.value.device?.address}")
         val clean = release()
         mutableState.value = state.value.copy(connection = ConnectionState.DISCONNECTED, heartRateBpm = null,

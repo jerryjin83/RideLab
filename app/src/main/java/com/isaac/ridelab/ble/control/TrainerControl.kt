@@ -17,6 +17,7 @@ data class TrainerCapabilities(
     val limitSource: LimitSource? = null,
     val automaticErg: Boolean = false,
     val issue: ControlIssue? = null,
+    val indoorSimulation: Boolean = false,
 ) {
     val supportsTargetPower get() = protocol != ControlProtocol.NONE && powerRange != null
 }
@@ -70,12 +71,14 @@ object TrainerControlPolicy {
             val verified = verifiedX2(name)
             return TrainerCapabilities(ControlProtocol.FEC,
                 if (verified) ThinkRiderX2MaxProfile else TrainerErgProfile(50, 200),
-                if (verified) LimitSource.VERIFIED_PROFILE else LimitSource.CONSERVATIVE, verified)
+                if (verified) LimitSource.VERIFIED_PROFILE else LimitSource.CONSERVATIVE, verified,
+                indoorSimulation = true)
         }
         if (!FtmsControlProtocol.supportsErg(services, features)) return TrainerCapabilities(issue = ControlIssue.UNSUPPORTED)
         val limits = FtmsControlProtocol.powerRange(range)
             ?: return TrainerCapabilities(issue = ControlIssue.RANGE_UNAVAILABLE)
-        return TrainerCapabilities(ControlProtocol.FTMS, limits, LimitSource.DEVICE_REPORTED)
+        return TrainerCapabilities(ControlProtocol.FTMS, limits, LimitSource.DEVICE_REPORTED,
+            indoorSimulation = FtmsControlProtocol.supportsIndoorSimulation(services, features))
     }
 
     fun project(capabilities: TrainerCapabilities, fec: FecState, ftms: FtmsControlState): TrainerControlState =

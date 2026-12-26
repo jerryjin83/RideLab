@@ -4,7 +4,7 @@ import com.isaac.ridelab.ble.fec.TrainerErgProfile
 import kotlin.math.roundToInt
 
 enum class WorkoutId { RECOVERY_30, ENDURANCE_45, SWEET_SPOT, FTP_RAMP, INITIAL_FTP_RAMP }
-enum class WorkoutSource { BUILT_IN, IMPORTED_ZWO }
+enum class WorkoutSource { BUILT_IN, IMPORTED_ZWO, CYCLINGCLAW }
 enum class WorkoutStepType { WARMUP, WORK, RECOVERY, COOLDOWN, RAMP, FREE_RIDE }
 
 /** Timed coach/prompt text inside a single step (seconds from the start of that step). */

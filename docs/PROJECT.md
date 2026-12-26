@@ -23,8 +23,8 @@ Bluetooth Heart Rate Service.
 
 Phase 3 uses an independent HeartRateClient (0x180D / 0x2A37) alongside the
 verified ThinkRider Cycling Power / FE-C trainer client. DevicesViewModel exposes
-separate trainer and heart-rate state flows, selected sources and disconnect actions.
-RideRecordingService now owns both clients. The ViewModel binds to its typed state
+separate trainer, heart-rate and up-to-two external power-meter state flows, selected sources and disconnect actions.
+RideRecordingService now owns all four client roles. The ViewModel binds to its typed state
 flows and forwards commands; it never owns a BluetoothGatt. Preview connections
 close when the UI disappears, but starting a ride promotes the existing service
 and retains the same sessions through Home, screen lock and UI recreation.
@@ -35,7 +35,7 @@ Bluetooth Cycling Power Service.
 
 ## Main screens
 
-The Material 3 shell has five tabs: Home, Ride, History, AI, Settings. AI opens the existing read-only analysis page directly and includes provider configuration; it never starts analysis on navigation. Home provides friendly device status/selection, FTP and latest completed ride. Ride emphasizes large live power with BPM/cadence/time and explicit bounded ERG Apply controls. Technical diagnostics remain internal. See UI_ROUND1_VERIFICATION.md.
+The Material 3 shell has five tabs: Home, Ride, History, CyclingClaw, Settings. CyclingClaw is the only network tab: it signs in to a configured CyclingClaw server, lists that account's cycling training events and imports a selected course as `.zwo` through the existing WorkoutRepository. Requests only follow explicit login, refresh, import or opening the signed-in CyclingClaw tab. Home provides friendly device status/selection, FTP and latest completed ride. Ride emphasizes large live power with BPM/cadence/time and explicit bounded ERG Apply controls. Technical diagnostics remain internal. See UI_ROUND1_VERIFICATION.md.
 
 ### Home
 
@@ -105,6 +105,11 @@ explicit. Raw recording/history remain unchanged. Ramp results use measured ramp
 effort best 60s x75%; accepting requires confirmation and uses existing FTP settings.
 No Room migration/workout metadata. Pending review is process-local only; accepted
 FTP persists normally. See WORKOUT_PHASE1_VERIFICATION.md; physical acceptance pending.
+
+Imported courses can also come from CyclingClaw: the web app exports a structured
+course as `.zwo`, and RideLab accepts it through the system share/open intent or
+the existing Import .zwo picker. `.zwo` is the only integration contract; no
+CyclingClaw account or server connection is stored. See CYCLINGCLAW_INTEGRATION.md.
 
 First FTP test is now available without any prefilled FTP: 5 minutes at 50 W,
 then a fixed ramp starting at 50 W and increasing 10 W every minute. It ignores
@@ -177,7 +182,7 @@ both existing connections in connectedDevice foreground mode with a device-conne
 notification. Explicitly disconnecting all devices removes that foreground mode.
 Each device gets one automatic
 reconnect attempt per ride after an unexpected disconnect. No automatic ERG target
-replay is performed. Room recording is sampled by the service at approximately 1 Hz,
+replay is performed. Room recording is sampled by the service at the configured 1–4 Hz rate (default 1 Hz),
 independently of BLE notifications and Activity lifecycle. Explicit End first commits
 the last sample and COMPLETED session without disconnecting BLE.
 Paused time is excluded from stored duration/sample elapsed time; wall-clock start/end
@@ -194,13 +199,17 @@ No user account.
 No mandatory cloud.
 No server required.
 
-Room database ridelab.db (schema version 3) stores ride_sessions and ride_samples.
+Room database ridelab.db (schema version 7) stores ride_sessions and ride_samples.
 Statuses are ACTIVE, COMPLETED and ABORTED, never localized strings. Samples preserve
 nullable trainer power, cadence, BPM, requested target, source addresses and optional
-external power/speed/resistance separately. Missing/disconnected/stale sensor data is
+external power/speed/resistance separately. `externalPowerWatts` is external meter 1 and
+`externalPowerWatts2` is external meter 2; both are sampled independently of trainer power. Missing/disconnected/stale sensor data is
 null; no fabricated samples fill scheduling gaps. Duration uses monotonic elapsed time.
-Interrupted ACTIVE sessions are marked ABORTED on next service startup using the last
-saved checkpoint. No destructive migrations or advanced analytics. Minimal read-only history is available for persistence verification.
+An ACTIVE session left by a killed process is preserved and offered on Home for explicit
+resume; resuming keeps the same session id, excludes outage time, and continues from the
+last saved checkpoint. Explicit Discard marks it ABORTED. Pause freezes the timer and
+stops writing samples until resume. No destructive migrations or advanced analytics.
+Minimal read-only history is available for persistence verification.
 
 ## Localization
 
@@ -226,20 +235,24 @@ changing business logic.
 
 ## Non-goals for V1
 
-The explicitly requested optional AI feature includes encrypted saved provider profiles,
-connection tests and user-started read-only SQL cycling analysis, including current and
-historical FTP/weight. Required query results go to the selected endpoint only during
-analysis. Four bundled analyst presets reuse existing metrics with bounded queries and
-token budgets. No SQL writes, trainer tools or mandatory network/backend dependency.
-The offline ride path is unchanged. AI analysis now defaults to a bounded local
-full-history summary (completed rides, historical FTP, monthly/yearly and 7/28/90-day statistics, up to 12 recent details) followed by
-one plain model request. It does not require server tool calling. The original Tools
-mode remains selectable; neither mode can write data or control the trainer.
-See AI_SERVICES.md and AI_ANALYSIS.md.
+The only outbound network feature is an optional, user-started CyclingClaw connection.
+The CyclingClaw tab signs in through POST /api/auth/native-login (bearer token, never an
+httpOnly cookie), then GET /api/me/training-events lists courses and
+GET /api/me/training-events/{id}/workout.zwo imports one. Only the server URL, username
+and bearer token are stored (encrypted, no-backup); the password is never saved. The
+default server is https://cyclingclaw.icu and a self-hosted HTTPS address is supported.
+Plain HTTP is allowed only for loopback/private LAN hosts after explicit consent; requests
+have no redirects, follow the shared endpoint policy and have bounded responses. Imported
+bytes still pass through the existing .zwo parser and WorkoutRepository. There is no
+background sync, no other cloud/AI provider networking, no trainer/write access and the
+offline ride path is unchanged. See CYCLINGCLAW_INTEGRATION.md.
 
 No social feed.
 No cloud sync.
-No route/map system.
+Simulated-route riding imports CyclingClaw roadbooks, shows a Leaflet/OpenStreetMap
+segment map, and disables ERG (see docs/SIMULATED_ROUTES.md). Route import, local
+roadbook files, map tiles via the authenticated CyclingClaw proxy, and the service's
+simulatedRoute state are separate from the workout system.
 No virtual world.
 No Zwift clone.
 No automatic real-time AI coaching or AI trainer control.

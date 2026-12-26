@@ -9,6 +9,17 @@ class TrainingAnalyticsTest {
         RideSample(1, it * 1000L, it * 1000L, power(it), null, null, null)
     }
     @Test fun constantPower() { assertEquals(100.0, TrainingAnalytics.normalizedPower(samples(60), 60000)!!, 0.0001) }
+    @Test fun fourHzSamplesStillAggregateToOneValuePerSecond() {
+        val rows = (0 until 60 * 4).map {
+            RideSample(1, it * 250L, it * 250L, 100, null, null, null)
+        }
+        assertEquals(100.0, TrainingAnalytics.normalizedPower(rows, 60000)!!, 0.0001)
+        val stepped = (0 until 120 * 4).map {
+            RideSample(1, it * 250L, it * 250L, if (it / 4 < 60) 100 else 300, null, null, null)
+        }
+        assertTrue(TrainingAnalytics.normalizedPower(stepped, 120000)!! > 200)
+    }
+
     @Test fun variablePower() {
         val rows = samples(120) { if (it < 60) 100 else 300 }
         assertTrue(TrainingAnalytics.normalizedPower(rows, 120000)!! > 200)

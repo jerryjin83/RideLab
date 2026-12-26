@@ -30,11 +30,35 @@ class RideRecorder(private val repository: RideRepository) {
         }
     }
 
+    /**
+     * Reattach to an ACTIVE session after process/service interruption. The
+     * saved last elapsed value becomes the new base, so any outage gap is
+     * excluded and the next sample continues from the old timer.
+     */
+    suspend fun resume(session: StoredSession, lastEpochMs: Long, monotonicMs: Long): Boolean = mutex.withLock {
+        withContext(NonCancellable) {
+            val current = active
+            if (current != null) return@withContext current.id == session.id
+            val elapsed = session.durationMillis.coerceAtLeast(0)
+            active = Active(
+                id = session.id,
+                epoch = session.startTimeEpochMillis,
+                monotonic = monotonicMs - elapsed,
+                lastElapsed = elapsed,
+                lastEpoch = lastEpochMs,
+                lastTarget = session.lastTargetPowerWatts,
+            )
+            true
+        }
+    }
+
     suspend fun sample(data: LiveRideData, epochMs: Long, monotonicMs: Long): Boolean = mutex.withLock {
         withContext(NonCancellable) {
             val current = active ?: return@withContext false
             val elapsed = (monotonicMs - current.monotonic).coerceAtLeast(0)
-            if (current.lastElapsed >= 0 && elapsed / 1_000 <= current.lastElapsed / 1_000) return@withContext false
+            // 1–4 Hz recording needs sub-second timestamps. Reject only non-increasing
+            // elapsed values; the recording loop owns the configured sampling cadence.
+            if (current.lastElapsed >= 0 && elapsed <= current.lastElapsed) return@withContext false
             repository.append(data.sample(current.id, epochMs, elapsed))
             current.lastElapsed = elapsed; current.lastEpoch = epochMs
             current.lastTarget = data.targetPowerWatts ?: current.lastTarget

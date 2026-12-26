@@ -6,6 +6,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.animation.animateColorAsState
 import com.isaac.ridelab.ui.theme.RideLabCard
+import com.isaac.ridelab.ui.theme.RideLabTopBar
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -22,6 +23,7 @@ import com.isaac.ridelab.ui.screen.*
 import com.isaac.ridelab.ui.shared.OverlayControl
 import com.isaac.ridelab.data.model.ThemeMode
 import com.isaac.ridelab.data.model.ThemePalette
+import com.isaac.ridelab.data.model.SamplingRate
 import com.isaac.ridelab.ui.theme.SettingRow
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -34,6 +36,7 @@ internal fun SettingsDestination(ui: SettingsUiState, actions: SettingsActions, 
     val language = actions.language
     var editLanguage by rememberSaveable { mutableStateOf(false) }
     var editAppearance by rememberSaveable { mutableStateOf(false) }
+    var editSampling by rememberSaveable { mutableStateOf(false) }
     if (editLanguage) AlertDialog(onDismissRequest = { editLanguage = false },
         title = { Text(stringResource(R.string.ui_language), fontWeight = FontWeight.SemiBold) },
         text = { Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState()),
@@ -51,6 +54,20 @@ internal fun SettingsDestination(ui: SettingsUiState, actions: SettingsActions, 
             AppearanceControls(ui.appearance, actions.appearance)
         } },
         confirmButton = { TextButton(onClick = { editAppearance = false }) { Text(stringResource(R.string.erg_confirm)) } })
+
+    if (editSampling) AlertDialog(onDismissRequest = { editSampling = false },
+        title = { Text(stringResource(R.string.sampling_frequency), fontWeight = FontWeight.SemiBold) },
+        text = { Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(stringResource(R.string.sampling_frequency_help),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            for (hz in SamplingRate.MIN_HZ..SamplingRate.MAX_HZ) {
+                SamplingOption(stringResource(R.string.sampling_hz_value, hz), ui.samplingHz == hz) {
+                    actions.samplingFrequency(hz); editSampling = false
+                }
+            }
+        } },
+        confirmButton = { TextButton(onClick = { editSampling = false }) { Text(stringResource(R.string.erg_confirm)) } })
 
     var editWeight by rememberSaveable { mutableStateOf(false) }
     if (editWeight) WeightDialog(state, { value -> saveWeight(value) { editWeight = false } }, { editWeight = false })
@@ -74,17 +91,15 @@ internal fun SettingsDestination(ui: SettingsUiState, actions: SettingsActions, 
         modifier = modifier.fillMaxSize(),
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            TopAppBar(
-                windowInsets = WindowInsets(0, 0, 0, 0),
-                title = { Text(stringResource(R.string.ftp_settings), fontWeight = FontWeight.Bold) },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background)
+            RideLabTopBar(
+                title = { Text(stringResource(R.string.ftp_settings), fontWeight = FontWeight.Bold) }
             )
         }
     ) { innerPadding ->
         LazyColumn(
             Modifier.fillMaxSize().padding(innerPadding),
-            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(20.dp)
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             item {
                 SettingsSection(R.string.ui_profile, padded = false) {
@@ -111,6 +126,16 @@ internal fun SettingsDestination(ui: SettingsUiState, actions: SettingsActions, 
                 }
             }
             item {
+                SettingsSection(R.string.sampling_section_title, padded = false) {
+                    SettingRow(stringResource(R.string.sampling_frequency),
+                        stringResource(R.string.sampling_hz_value, ui.samplingHz), { editSampling = true })
+                    Text(stringResource(R.string.sampling_frequency_help),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+                }
+            }
+            item {
                 SettingsSection(R.string.ui_data_management, padded = false) {
                     extras()
                 }
@@ -133,7 +158,7 @@ private fun languageTitle(language: AppLanguage): Int = when (language) {
 
 @Composable
 private fun SettingsSection(title: Int, padded: Boolean = true, content: @Composable ColumnScope.() -> Unit) {
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(
             stringResource(title),
             style = MaterialTheme.typography.labelLarge,
@@ -161,6 +186,25 @@ private fun LanguageOption(label: Int, selected: Boolean, onClick: () -> Unit) {
             .padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
             Text(stringResource(label), Modifier.weight(1f),
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
+            RadioButton(selected, onClick = null)
+        }
+    }
+}
+
+
+@Composable
+private fun SamplingOption(label: String, selected: Boolean, onClick: () -> Unit) {
+    val color by animateColorAsState(
+        if (selected) MaterialTheme.colorScheme.primary.copy(alpha = .08f)
+        else MaterialTheme.colorScheme.surfaceContainerLow, label = "SamplingSelection")
+    Surface(shape = RoundedCornerShape(12.dp), color = color) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 56.dp)
+            .selectable(selected, role = Role.RadioButton, onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            Text(label, Modifier.weight(1f),
                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                 color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
             RadioButton(selected, onClick = null)

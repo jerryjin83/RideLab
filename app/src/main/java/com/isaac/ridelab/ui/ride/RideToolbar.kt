@@ -25,7 +25,7 @@ internal fun RideToolbar(state: RideOverlayState, active: Boolean, preferences: 
     var settings by rememberSaveable { mutableStateOf(false) }
     var help by rememberSaveable { mutableStateOf(false) }
     val visible = state == RideOverlayState.VISIBLE
-    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(stringResource(R.string.app_name), modifier = Modifier.weight(1f).padding(start = 4.dp),
             style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
         FilledTonalIconToggleButton(checked = visible, enabled = active, onCheckedChange = {

@@ -1,0 +1,10 @@
+北京妙峰山	builtin-miaofengshan	600 pts	19.31 km	+870 m	max 1016 m	https://ctyeh.com/routes/miaofengshan-archway-summit	https://ctyeh.com/api/routes/route/gpx/miaofengshan-archway-summit/
+四川折多山	builtin-zheduo	600 pts	33.88 km	+2011 m	max 4345 m	https://ctyeh.com/routes/zheduo-mountain-pass	https://ctyeh.com/api/routes/route/gpx/zheduo-mountain-pass/
+四川巴朗山	builtin-balangshan	345 pts	55.45 km	+2638 m	max 4242 m	https://ctyeh.com/routes/cn-sichuan-balangshan-pass-east-wolong	https://ctyeh.com/api/routes/route/gpx/cn-sichuan-balangshan-pass-east-wolong/
+云南白马雪山	builtin-baima-snow-mountain	346 pts	61.14 km	+2808 m	max 4520 m	https://ctyeh.com/routes/cn-yunnan-baima-snow-mountain-pass-g214	https://ctyeh.com/api/routes/route/gpx/cn-yunnan-baima-snow-mountain-pass-g214/
+陕西秦岭分水岭	builtin-qinling-fenshuiling	341 pts	37.39 km	+1829 m	max 2033 m	https://ctyeh.com/routes/cn-shaanxi-xian-qinling-fenshuiling	https://ctyeh.com/api/routes/route/gpx/cn-shaanxi-xian-qinling-fenshuiling/
+阿尔普迪埃 Alpe d’Huez	builtin-alpe-dhuez	600 pts	11.91 km	+1046 m	max 1775 m	https://ctyeh.com/routes/alpe-d-huez	https://ctyeh.com/api/routes/route/gpx/alpe-d-huez/
+冯杜山 Mont Ventoux	builtin-mont-ventoux	600 pts	20.62 km	+1567 m	max 1885 m	https://ctyeh.com/routes/mont-ventoux	https://ctyeh.com/api/routes/route/gpx/mont-ventoux/
+斯泰尔维奥 Stelvio	builtin-passo-stelvio	600 pts	23.27 km	+1822 m	max 2756 m	https://ctyeh.com/routes/consolidated-segment-passo-stelvio	https://ctyeh.com/api/routes/route/gpx/consolidated-segment-passo-stelvio/
+图尔马莱 Col du Tourmalet	builtin-col-du-tourmalet	600 pts	16.74 km	+1229 m	max 2093 m	https://ctyeh.com/routes/col-du-tourmalet	https://ctyeh.com/api/routes/route/gpx/col-du-tourmalet/
+安格利鲁 Angliru	builtin-angliru	511 pts	12.45 km	+1249 m	max 1564 m	https://ctyeh.com/routes/alto-de-l-angliru	https://ctyeh.com/api/routes/route/gpx/alto-de-l-angliru/

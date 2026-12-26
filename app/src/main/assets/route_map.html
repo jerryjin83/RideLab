@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <link rel="stylesheet" href="leaflet/leaflet.css">
+  <style>
+    html, body, #map { width: 100%; height: 100%; margin: 0; padding: 0; background: #e5e7eb; }
+    #map { height: 100vh; }
+    .leaflet-container { font-family: sans-serif; }
+    .leaflet-control-attribution { font-size: 10px; }
+  </style>
+</head>
+<body>
+<div id="map"></div>
+<script src="leaflet/leaflet.js"></script>
+<script>
+(function () {
+  var mapEl = document.getElementById('map');
+  function sizeMapEl() {
+    mapEl.style.width = window.innerWidth + 'px';
+    mapEl.style.height = window.innerHeight + 'px';
+  }
+  sizeMapEl();
+  window.addEventListener('resize', sizeMapEl);
+  var map = L.map(mapEl, { zoomControl: true, attributionControl: true, preferCanvas: true });
+  map.setView([0, 0], 2);
+  L.tileLayer('https://ridelab.invalid/map-tiles/{z}/{x}/{y}.png', {
+    maxZoom: 19,
+    attribution: '&copy; OpenStreetMap contributors'
+  }).addTo(map);
+  var routeLine = null;
+  var marker = null;
+  var komMarker = null;
+  window.RideLabMap = {
+    showRoute: function (points, interactive) {
+      if (routeLine) map.removeLayer(routeLine);
+      routeLine = L.polyline(points, { color: '#d94724', weight: 4, opacity: 0.92 }).addTo(map);
+      if (!points.length) return;
+      if (interactive) {
+        map.dragging.enable(); map.scrollWheelZoom.enable();
+        map.doubleClickZoom.enable(); map.touchZoom.enable();
+      } else {
+        map.dragging.disable(); map.scrollWheelZoom.disable();
+        map.doubleClickZoom.disable(); map.touchZoom.disable();
+      }
+      map.invalidateSize();
+      map.fitBounds(routeLine.getBounds(), { padding: [14, 14], animate: false });
+      if (!marker) {
+        marker = L.circleMarker(points[0], {
+          radius: 8, color: '#ffffff', weight: 3, fillColor: '#2563eb', fillOpacity: 1
+        }).addTo(map);
+      }
+    },
+    setPosition: function (lat, lng) {
+      if (!marker) return;
+      marker.setLatLng([lat, lng]);
+    },
+    setKom: function (lat, lng) {
+      if (!komMarker) {
+        komMarker = L.circleMarker([lat, lng], {
+          radius: 8, color: '#ffffff', weight: 2, fillColor: '#f2b632', fillOpacity: 1
+        }).bindTooltip('KOM', { permanent: true, direction: 'top', offset: [0, -8] }).addTo(map);
+      } else {
+        komMarker.setLatLng([lat, lng]);
+      }
+    },
+    clearKom: function () {
+      if (komMarker) {
+        map.removeLayer(komMarker);
+        komMarker = null;
+      }
+    }
+  };
+})();
+</script>
+</body>
+</html>

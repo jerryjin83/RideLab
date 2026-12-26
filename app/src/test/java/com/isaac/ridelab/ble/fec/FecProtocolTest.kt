@@ -24,6 +24,20 @@ class FecProtocolTest {
         }
     }
 
+    @Test fun trackResistancePageUsesTheFeC200PercentOffsetAndCrrUnits() {
+        assertArrayEquals(hex("A4 09 4F 05 33 FF FF FF FF 20 4E 5A E0"), FecProtocol.trackResistance(0.0))
+        assertArrayEquals(hex("A4 09 4F 05 33 FF FF FF FF F4 4C 5A 36"), FecProtocol.trackResistance(-3.0))
+        assertArrayEquals(hex("A4 09 4F 05 33 FF FF FF FF 14 50 5A CA"), FecProtocol.trackResistance(5.0))
+        assertEquals(0, FecProtocol.checksum(FecProtocol.trackResistance(5.0)).toInt())
+    }
+
+    @Test fun trackResistanceClampsOutOfRangeAndAcceptsRoundedHalfPercent() {
+        assertEquals(0, FecProtocol.trackResistance(-999.0).let { z -> FecProtocol.checksum(z).toInt() })
+        // -200 % maps to raw 0; +200 % maps to 39999 (not the 65535 invalid sentinel).
+        assertEquals(0, FecProtocol.trackResistance(-200.0).let { p -> ((p[9].toInt() and 255) or ((p[10].toInt() and 255) shl 8)) })
+        assertEquals(39999, FecProtocol.trackResistance(200.0).let { p -> ((p[9].toInt() and 255) or ((p[10].toInt() and 255) shl 8)) })
+    }
+
     @Test fun checksumUsesXorIncludingSyncNotArithmeticSum() {
         assertEquals(0, FecProtocol.checksum(byteArrayOf()).toInt())
         assertEquals(0xa4, FecProtocol.checksum(hex("A4")).toInt() and 255)

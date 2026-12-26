@@ -19,4 +19,6 @@ data class RideSample(
     val resistanceLevel: Double? = null,
     val trainerAddress: String? = null,
     val heartRateSensorAddress: String? = null,
+    /** Second external power meter; externalPowerWatts is the first meter. */
+    val externalPowerWatts2: Int? = null,
 )

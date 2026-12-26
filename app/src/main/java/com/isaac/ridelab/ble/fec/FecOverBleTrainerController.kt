@@ -8,6 +8,7 @@ import android.os.Build
 import android.os.Handler
 import android.util.Log
 import com.isaac.ridelab.data.model.GattServiceInfo
+import kotlin.math.roundToInt
 
 /** Experimental single-command controller. Called on the GATT owner's main thread.
  * The owner starts this subscription only after its measurement CCCD write completes.
@@ -93,7 +94,8 @@ class FecOverBleTrainerController(
         // Prefer an ATT response when available. This confirms transport only, not ERG acceptance.
         val type = if (characteristic.properties and BluetoothGattCharacteristic.PROPERTY_WRITE != 0)
             BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT else BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
-        update(state.copy(status = FecStatus.WRITING, lastTargetWatts = watts, statusCode = null))
+        update(state.copy(status = FecStatus.WRITING, lastTargetWatts = watts,
+            lastGradeHundredths = null, simulationActive = false, statusCode = null))
         armTimeout()
         Log.i(TAG, "FE-C target requestedWatts=$requestedWatts clampedWatts=$watts outgoing=${hex(bytes)} writeType=$type")
         try {
@@ -106,6 +108,35 @@ class FecOverBleTrainerController(
             Log.i(TAG, "FE-C FEC3 write dispatched result=$result writeType=$type")
             if (result != 0) failure("FEC3 write dispatch failed", result)
         } catch (error: RuntimeException) { failure("FEC3 write exception", error = error) }
+    }
+
+    /** Send FE-C Track Resistance page 0x33; the trainer handles drag from grade/speed. */
+    fun sendTrackResistance(gradePercent: Double, crr: Double) {
+        if (!state.canSend) {
+            Log.w(TAG, "FE-C track resistance rejected phase=${state.status}")
+            return
+        }
+        val session = gatt ?: return
+        val characteristic = write ?: return
+        val grade = (if (gradePercent.isFinite()) gradePercent else 0.0).coerceIn(-200.0, 200.0)
+        val gradeRaw = ((grade + 200.0) * 100.0).roundToInt().coerceIn(0, 39_999)
+        val bytes = FecProtocol.trackResistance(grade, crr)
+        val type = if (characteristic.properties and BluetoothGattCharacteristic.PROPERTY_WRITE != 0)
+            BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT else BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
+        update(state.copy(status = FecStatus.WRITING, lastGradeHundredths = gradeRaw,
+            simulationActive = true, statusCode = null))
+        armTimeout()
+        Log.i(TAG, "FE-C track resistance gradePct=$grade outgoing=${hex(bytes)} writeType=$type")
+        try {
+            val result = if (Build.VERSION.SDK_INT >= 33) session.writeCharacteristic(characteristic, bytes, type)
+            else {
+                characteristic.writeType = type
+                characteristic.value = bytes
+                if (session.writeCharacteristic(characteristic)) 0 else -1
+            }
+            Log.i(TAG, "FE-C FEC3 track write dispatched result=$result writeType=$type")
+            if (result != 0) failure("FEC3 track write dispatch failed", result)
+        } catch (error: RuntimeException) { failure("FEC3 track write exception", error = error) }
     }
 
     fun onCharacteristicWrite(characteristic: BluetoothGattCharacteristic, status: Int) {

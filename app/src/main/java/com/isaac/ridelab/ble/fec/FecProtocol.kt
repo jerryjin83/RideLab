@@ -2,6 +2,7 @@ package com.isaac.ridelab.ble.fec
 
 import com.isaac.ridelab.data.model.GattServiceInfo
 import java.util.UUID
+import kotlin.math.roundToInt
 
 /** ANT FE-C page 49 transported as one complete ANT serial frame over BLE.
  * See FEC_EXPERIMENT.md for sources and the checksum discrepancy in references.
@@ -19,15 +20,40 @@ object FecProtocol {
 
     fun targetPower(watts: Int): ByteArray {
         val quarters = clamp(watts) * 4 // Page 49 uses unsigned 0.25 W units, little endian.
+        val page = ByteArray(8)
+        page[0] = 0x31 // Target power page
+        for (i in 1..5) page[i] = 0xff.toByte() // Reserved page bytes 1..5
+        page[6] = quarters.toByte()
+        page[7] = (quarters ushr 8).toByte()
+        return frame(page)
+    }
+
+    /**
+     * FE-C Track Resistance page 0x33 (ANT+ FE-C Table 8-42):
+     * grade uses 0.01% units with a -200% offset, Crr uses 5e-5 units.
+     * The trainer then derives simulated resistance from speed and grade.
+     */
+    fun trackResistance(gradePercent: Double, crr: Double = 0.0045): ByteArray {
+        val grade = (if (gradePercent.isFinite()) gradePercent else 0.0).coerceIn(-200.0, 200.0)
+        val gradeRaw = ((grade + 200.0) * 100.0).roundToInt().coerceIn(0, 39_999)
+        val crrRaw = (crr / 0.00005).roundToInt().coerceIn(0, 254)
+        val page = ByteArray(8)
+        page[0] = 0x33
+        for (i in 1..4) page[i] = 0xff.toByte()
+        page[5] = (gradeRaw and 0xff).toByte()
+        page[6] = ((gradeRaw shr 8) and 0xff).toByte()
+        page[7] = crrRaw.toByte()
+        return frame(page)
+    }
+
+    private fun frame(page: ByteArray): ByteArray {
+        require(page.size == 8)
         val frame = ByteArray(13)
         frame[0] = 0xa4.toByte() // ANT sync
         frame[1] = 9 // Channel + eight-byte data page
         frame[2] = 0x4f // Acknowledged data message
         frame[3] = 5 // FE-C over BLE channel (ignored by trainer)
-        frame[4] = 0x31 // Target power page
-        for (i in 5..9) frame[i] = 0xff.toByte() // Reserved page bytes 1..5
-        frame[10] = quarters.toByte()
-        frame[11] = (quarters ushr 8).toByte()
+        page.copyInto(frame, 4)
         frame[12] = checksum(frame.copyOf(12))
         return frame
     }
@@ -61,6 +87,8 @@ data class FecState(
     val status: FecStatus = FecStatus.UNAVAILABLE,
     val lastTargetWatts: Int? = null,
     val statusCode: Int? = null,
+    val lastGradeHundredths: Int? = null,
+    val simulationActive: Boolean = false,
 ) {
     val canSend get() = capability.supported && status in setOf(FecStatus.READY, FecStatus.SENT)
 }

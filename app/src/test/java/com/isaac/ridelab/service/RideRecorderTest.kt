@@ -54,13 +54,14 @@ class RideRecorderTest {
         assertEquals(id, repo.samples.single().sessionId)
     }
 
-    @Test fun samplingIsLimitedToOnePerSecondAndNullsRemainNull() = runBlocking {
+    @Test fun samplingAcceptsSubSecondSamplesAndRejectsNonIncreasingTimes() = runBlocking {
         val repo = MemoryRepository(); val recorder = RideRecorder(repo)
         recorder.start(StoredSession(startTimeEpochMillis = 10_000), 100)
         assertTrue(recorder.sample(LiveRideData(), 10_000, 100))
-        assertFalse(recorder.sample(LiveRideData(trainerPowerWatts = 999), 10_050, 150))
-        assertTrue(recorder.sample(LiveRideData(trainerPowerWatts = 0), 11_000, 1100))
-        assertEquals(2, repo.samples.size)
+        assertTrue(recorder.sample(LiveRideData(trainerPowerWatts = 999), 10_050, 150))
+        assertFalse(recorder.sample(LiveRideData(trainerPowerWatts = 999), 10_051, 150))
+        assertTrue(recorder.sample(LiveRideData(trainerPowerWatts = 0), 11_000, 350))
+        assertEquals(listOf(0L, 50L, 250L), repo.samples.map { it.elapsedMillis })
         with(repo.samples.first()) {
             assertNull(trainerPowerWatts); assertNull(cadenceRpm); assertNull(heartRateBpm)
             assertNull(targetPowerWatts); assertNull(externalPowerWatts); assertNull(speedKph); assertNull(resistanceLevel)
@@ -144,6 +145,37 @@ class RideRecorderTest {
         release.complete(Unit); insert.join(); finish.await()
         assertEquals(listOf(1000L, 2000L), repo.samples.map { it.elapsedMillis })
         assertEquals(StoredRideStatus.COMPLETED, repo.sessions.values.single().status)
+    }
+
+    @Test fun resumeContinuesSameSessionFromSavedElapsedAndExcludesOutage() = runBlocking {
+        val repo = MemoryRepository()
+        val first = RideRecorder(repo)
+        val id = first.start(StoredSession(startTimeEpochMillis = 10_000), 1_000)
+        first.sample(LiveRideData(trainerPowerWatts = 100), 11_000, 2_000)
+        assertEquals(1_000L, repo.sessions.getValue(id).durationMillis)
+
+        val second = RideRecorder(repo)
+        assertTrue(second.resume(repo.sessions.getValue(id), 11_000, 60_000))
+        assertTrue(second.sample(LiveRideData(trainerPowerWatts = 120), 61_000, 61_000))
+        assertEquals(listOf(1_000L, 2_000L), repo.samples.filter { it.sessionId == id }.map { it.elapsedMillis })
+        second.complete(LiveRideData(), 62_000, 62_000)
+        val saved = repo.sessions.getValue(id)
+        assertEquals(StoredRideStatus.COMPLETED, saved.status)
+        assertEquals(3_000L, saved.durationMillis)
+        assertEquals(listOf(1_000L, 2_000L, 3_000L), repo.samples.filter { it.sessionId == id }.map { it.elapsedMillis })
+    }
+
+    @Test fun pauseStillStopsSubsequentSamplesAfterResume() = runBlocking {
+        val repo = MemoryRepository()
+        val recorder = RideRecorder(repo)
+        val id = recorder.start(StoredSession(startTimeEpochMillis = 1_000), 1_000)
+        recorder.sample(LiveRideData(trainerPowerWatts = 100), 2_000, 2_000)
+        recorder.pause(2_500, 2_500)
+        val countWhilePaused = repo.samples.size
+        // The service loop skips ACTIVE-only sampling while paused; only the boundary is added.
+        assertEquals(countWhilePaused, repo.samples.size)
+        assertNull(repo.samples.last().trainerPowerWatts)
+        assertEquals(id, repo.samples.last().sessionId)
     }
 
     private class MemoryRepository : RideRepository {

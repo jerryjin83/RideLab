@@ -23,10 +23,21 @@ class RideFtpSnapshotTest {
             return 1
         }
         override suspend fun session(id: Long) = sessions[id]
+        override suspend fun activeSession() = sessions.values
+            .filter { it.status == StoredRideStatus.ACTIVE }
+            .maxWithOrNull(compareBy<RideSession> { it.startTimeEpochMillis }.thenBy { it.id })
         override suspend fun sessionCount() = sessions.size
         override suspend fun insertSample(sample: RideSample) = Unit
         override suspend fun samples(id: Long) = emptyList<RideSample>()
         override fun observeHistory() = flowOf(emptyList<RideHistoryEntry>())
+        override suspend fun reactivateAbortedSession(id: Long): Int {
+            val session = sessions[id] ?: return 0
+            if (session.status != StoredRideStatus.ABORTED ||
+                sessions.values.any { it.status == StoredRideStatus.ACTIVE }) return 0
+            sessions[id] = session.copy(status = StoredRideStatus.ACTIVE, activeSlot = 1,
+                endTimeEpochMillis = null)
+            return 1
+        }
         override suspend fun checkpoint(id: Long, duration: Long, target: Int?) = Unit
         override suspend fun finalizeSession(id: Long, end: Long, duration: Long, status: StoredRideStatus, target: Int?): Int = 0
         override suspend fun recoverInterrupted() = 0
@@ -45,6 +56,22 @@ class RideFtpSnapshotTest {
         assertNull(repo.analyticsSession(unset)!!.bodyWeightKg)
         assertEquals(100.5, repo.analyticsSession(old)!!.bodyWeightKg!!, 0.0)
     }
+    @Test fun abortedRideCanBeReactivatedForHistoryResumeOnlyWhenSlotIsFree() = runBlocking {
+        val dao = MemoryDao()
+        val repo = RoomRideRepository(dao) { 130 }
+        val abortedId = dao.insertSession(RideSession(startTimeEpochMillis = 1,
+            status = StoredRideStatus.ABORTED, activeSlot = null, durationMillis = 500))
+        assertTrue(repo.reactivateAbortedSession(abortedId))
+        assertEquals(StoredRideStatus.ACTIVE, dao.sessions.getValue(abortedId).status)
+        assertEquals(1, dao.sessions.getValue(abortedId).activeSlot)
+        assertNull(dao.sessions.getValue(abortedId).endTimeEpochMillis)
+
+        val anotherAbortedId = dao.insertSession(RideSession(startTimeEpochMillis = 2,
+            status = StoredRideStatus.ABORTED, activeSlot = null))
+        assertFalse(repo.reactivateAbortedSession(anotherAbortedId))
+        assertEquals(StoredRideStatus.ABORTED, dao.sessions.getValue(anotherAbortedId).status)
+    }
+
     @Test fun startSnapshots130() = runBlocking {
         val dao = MemoryDao(); val repo = RoomRideRepository(dao) { 130 }
         val id = repo.start(RideSession(startTimeEpochMillis = 0))

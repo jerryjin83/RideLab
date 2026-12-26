@@ -6,7 +6,7 @@
 
 **Free, open-source, offline-first indoor cycling computer for Android.**
 
-Watch movies or YouTube while training with a floating HUD · BLE ERG control · 1 Hz background recording · Multi-track telemetry · Optional local AI coach
+Watch movies or YouTube while training with a floating HUD · BLE ERG control · 1–4 Hz background recording · Multi-track telemetry · Optional CyclingClaw course import
 
 [![Download APK](https://img.shields.io/badge/Download-Latest%20APK-35D0BA?style=for-the-badge&logo=android&logoColor=white)](https://github.com/JigenDaisuke66/RideLab/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue?style=for-the-badge)](LICENSE)
@@ -36,10 +36,13 @@ Tired of paying monthly subscriptions just to hold a steady ERG wattage while wa
 
 - **⚡ Live Power Zone Dashboard** — Real-time power, heart rate, cadence, elapsed time, dynamic 7-zone glow & indicator bar, plus 5-minute live telemetry charts.
 - **🪟 Floating Capsule HUD (Picture-in-Picture style)** — Semi-transparent draggable overlay showing timer, power bars (colored by FTP zone), HR, and cadence while you watch videos or browse other apps. Supports collapse mode, proportional scaling, and transparency tuning.
-- **🎛️ Safe Manual ERG, Zwift `.zwo` Import & Structured Workouts** — Direct watt entry, ±5 W quick steps, explicit **Apply** confirmation, per-trainer target memory (never auto-dispatched on reconnect), built-in courses, **Zwift `.zwo` file import** (with intensity profile previews, estimated TSS, target cadence & timed `<textevent>` coach cues), and FTP Ramp Tests.
-- **🔋 Rock-Solid Background Recording** — Foreground service owns BLE connections and ~1 Hz Room database recording so you lose zero data when switching apps, rotating, or locking the screen.
+- **🗺️ Simulated Routes from CyclingClaw** — Includes 11 built-in climbs (Taiwan westbound Wuling, Miaofengshan, Zheduo, Balang, Baima, Qinling, Alpe d’Huez, Mont Ventoux, Stelvio, Tourmalet, Angliru), plus imported roadbooks (left-swipe to delete; built-ins cannot be deleted). Ride on a Leaflet/OpenStreetMap segment map with a live position marker. Simulated-route rides never offer ERG control, but pre-ride bike weight and tire pressure (pressure changes rolling resistance); optional position-following Google Street View through the CyclingClaw proxy (off by default, server key required); automatic grade resistance changes trainer resistance via FTMS/FE-C; map tiles prefer the CyclingClaw proxy and fall back to the same OpenStreetMap tile server when that proxy is unavailable. Uploads to Strava or intervals.icu merge the ride data with the roadbook GPS/elevation track. Strava segments matched to the roadbook trigger a live “segment started” card with KOM/current positions and a KOM marker on the map.
+- **🛣️ Flat-Road Virtual Distance** — Live power-based virtual speed and distance while riding and in ride history; uses Tarmac SL9 aero road bike data and the body-weight snapshot taken at ride start. Normal rides are flat; simulated routes apply roadbook grade so climbs slow and descents accelerate.
+- **🎛️ Safe Manual ERG, Zwift `.zwo` Import & Structured Workouts** — Direct watt entry, ±5 W quick steps, explicit **Apply** confirmation, per-trainer target memory (never auto-dispatched on reconnect), built-in courses, **Zwift `.zwo` file import** (with intensity profile previews, estimated TSS, target cadence & timed `<textevent>` coach cues), **CyclingClaw exported `.zwo` workouts** (share/open or file picker), and FTP Ramp Tests.
+- **⏱️ Configurable Sampling Rate** — Choose 1–4 Hz ride sample recording (default 1 Hz) in Settings → Recording; a change takes effect from the next sample.
+- **🔋 Rock-Solid Background Recording** — Foreground service owns BLE connections and 1–4 Hz Room database recording so you lose zero data when switching apps, rotating, or locking the screen.
 - **📊 Interactive Post-Ride Analytics** — Hero workout summary (NP / TSS / IF / kcal with food equivalents), **multi-channel overlay chart** (compare Power + HR + Cadence on one shared time axis with scrubbing HUD & FTP reference line), stacked Power/Cadence zone bars, and interactive **PDC curve + Best Efforts / PR tracking**.
-- **🤖 Optional Local-First AI Coach** — Explicitly user-triggered, read-only SQLite analysis using your own API key (OpenAI, Anthropic, Gemini, DeepSeek, Qwen, Kimi, Ollama, LM Studio, or custom endpoints). Zero automatic uploads; zero trainer/write access.
+- **☁️ Optional CyclingClaw Connection** — Sign in to CyclingClaw (official or self-hosted) to sync your FTP and body weight, browse your training calendar and import structured cycling courses as `.zwo` into the local workout library. Completed RideLab rides can also be uploaded to Strava or intervals.icu through CyclingClaw. HTTPS only; LAN HTTP requires explicit consent. The password is never stored — only an encrypted bearer token. This is the app's only network connection.
 - **📦 Full Data Ownership** — Export single rides as `.csv`, bulk export all rides as `.zip`, or create/restore full `.ridelab` backups locally.
 - **🎨 Customizable & Multilingual** — 5 accent palettes, Light / Dark / System theme modes, and 7 built-in languages.
 
@@ -74,7 +77,7 @@ RideLab discovers capabilities from actual GATT services and characteristics rat
 
 | Format | Purpose | Importable Back? |
 | --- | --- | --- |
-| Single `.csv` | Inspect one ride’s 1 Hz samples in Excel / Sheets / Python | No |
+| Single `.csv` | Inspect one ride’s recorded samples in Excel / Sheets / Python | No |
 | Bulk CSV `.zip` | `summary.csv` + per-ride CSVs for all finished sessions | No |
 | `.ridelab` Archive | Full compressed & checksummed ride backup (including historical FTP & weight snapshots) | **Yes** (merges without overwriting active rides) |
 
@@ -104,11 +107,11 @@ Run unit tests and compilation checks:
 ```text
 app/src/main/java/com/isaac/ridelab/
 ├── ble/          Native Android BLE scanner, FTMS, FE-C, Cycling Power & HR clients
-├── service/      RideRecordingService (BLE ownership, 1 Hz Room recording, overlay)
+├── service/      RideRecordingService (BLE ownership, 1–4 Hz Room recording, overlay)
 ├── workout/      Structured workouts & FTP Ramp Test controller
 ├── data/         Room database, repositories & preference stores
 ├── analytics/    Pure Kotlin NP/IF/TSS, power zones, PDC, PR & calorie calculators
-├── ai/           Optional read-only AI coach (SQL guard, multi-provider adapters)
+├── cyclingclaw/  CyclingClaw API client, endpoint policy & course import
 ├── export/       CSV, ZIP & .ridelab backup/restore
 ├── locale/       7-language runtime localization policy
 └── ui/           Jetpack Compose screens, ViewModels, charts, themes & HUD capsule
@@ -118,7 +121,7 @@ app/src/main/java/com/isaac/ridelab/
 
 ## Documentation & Contributing
 
-- Architecture & Docs: [Project Overview](docs/PROJECT.md) · [UI Architecture](docs/UI_ARCHITECTURE.md) · [AI Analysis Privacy & Design](docs/AI_ANALYSIS.md) · [Trainer Compatibility](docs/TRAINER_COMPATIBILITY.md) · [Roadmap](docs/ROADMAP.md)
+- Architecture & Docs: [Project Overview](docs/PROJECT.md) · [UI Architecture](docs/UI_ARCHITECTURE.md) · [CyclingClaw Integration](docs/CYCLINGCLAW_INTEGRATION.md) · [Trainer Compatibility](docs/TRAINER_COMPATIBILITY.md) · [Roadmap](docs/ROADMAP.md)
 - Verification Logs: [docs/verification/](docs/verification/)
 
 Hardware compatibility reports, bug reports, and pull requests are very welcome! When opening a device issue in [Issues](https://github.com/JigenDaisuke66/RideLab/issues), please include your phone model, Android version, trainer model/firmware, and relevant `RideLabGatt` / `RideLabWorkout` / `RideLabOverlay` logs.

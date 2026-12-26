@@ -15,6 +15,7 @@ import androidx.compose.material.icons.rounded.Event
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.FitnessCenter
 import androidx.compose.material.icons.rounded.LinkOff
+import androidx.compose.material.icons.rounded.Map
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
@@ -26,6 +27,7 @@ import android.view.HapticFeedbackConstants
 import com.isaac.ridelab.ui.theme.RideColors
 import com.isaac.ridelab.ui.theme.StatusPill
 import com.isaac.ridelab.ui.theme.RideLabCard
+import com.isaac.ridelab.ui.theme.RideLabTopBar
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.font.FontFamily
@@ -61,7 +63,17 @@ fun HomeScreen(
     openHistory: () -> Unit,
     modifier: Modifier = Modifier,
     openWorkouts: () -> Unit = {},
-    openSettings: () -> Unit = {}
+    openSettings: () -> Unit = {},
+    openSimulatedRoutes: () -> Unit = {},
+    resumableRide: ResumableRide? = null,
+    onResumeInterruptedRide: () -> Unit = {},
+    onDiscardInterruptedRide: () -> Unit = {},
+    powerMeter1: GattDeviceState = GattDeviceState(),
+    powerMeter2: GattDeviceState = GattDeviceState(),
+    selectPowerMeter1: () -> Unit = {},
+    selectPowerMeter2: () -> Unit = {},
+    disconnectPowerMeter1: () -> Unit = {},
+    disconnectPowerMeter2: () -> Unit = {},
 ) {
     val latest = history.rides.firstOrNull {
         it.session.status == StoredRideStatus.COMPLETED
@@ -73,6 +85,8 @@ fun HomeScreen(
 
     val trainerConnected = trainer.connection.readyForRide()
     val hrConnected = hr.connection.readyForRide()
+    val powerMeter1Connected = powerMeter1.connection.readyForRide()
+    val powerMeter2Connected = powerMeter2.connection.readyForRide()
 
     val startEnabled =
         ready &&
@@ -84,16 +98,25 @@ fun HomeScreen(
 
 
     Scaffold(modifier = modifier.fillMaxSize(), containerColor = MaterialTheme.colorScheme.background,
-        topBar = { TopAppBar(title = { Column {
+        topBar = { RideLabTopBar(title = { Column {
             Text(stringResource(R.string.app_name), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
             Text(stringResource(R.string.home_prepare_hint), style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
-        } },
-            colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background)) }
+        } }) }
     ) { padding ->
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(
-            start = 20.dp, end = 20.dp, top = padding.calculateTopPadding() + 8.dp, bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            start = 16.dp, end = 16.dp, top = padding.calculateTopPadding() + 4.dp, bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            resumableRide?.let { pending ->
+                item {
+                    ResumableRideCard(
+                        ride = pending,
+                        trainerConnected = trainerConnected,
+                        onResume = onResumeInterruptedRide,
+                        onDiscard = onDiscardInterruptedRide,
+                    )
+                }
+            }
             item {
                 RideLabCard(
                     Modifier.fillMaxWidth(),
@@ -121,6 +144,32 @@ fun HomeScreen(
                         accentColor = RideColors.heartRate,
                         onSelect = selectHr,
                         onDisconnect = disconnectHr
+                    )
+                    HorizontalDivider(
+                        Modifier.padding(horizontal = 16.dp),
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = .08f)
+                    )
+                    CompactDeviceRow(
+                        title = stringResource(R.string.role_power_meter_1),
+                        deviceName = powerMeter1.device?.name,
+                        connected = powerMeter1Connected,
+                        icon = Icons.Rounded.Bolt,
+                        accentColor = RideColors.accent,
+                        onSelect = selectPowerMeter1,
+                        onDisconnect = disconnectPowerMeter1
+                    )
+                    HorizontalDivider(
+                        Modifier.padding(horizontal = 16.dp),
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = .08f)
+                    )
+                    CompactDeviceRow(
+                        title = stringResource(R.string.role_power_meter_2),
+                        deviceName = powerMeter2.device?.name,
+                        connected = powerMeter2Connected,
+                        icon = Icons.Rounded.Bolt,
+                        accentColor = RideColors.accent,
+                        onSelect = selectPowerMeter2,
+                        onDisconnect = disconnectPowerMeter2
                     )
                 }
             }
@@ -163,6 +212,27 @@ fun HomeScreen(
                             }
                         }
                         Text(stringResource(R.string.workout_library), Modifier.weight(1f),
+                            style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f))
+                    }
+                }
+            }
+            item {
+                RideLabCard(Modifier.fillMaxWidth(), onClick = openSimulatedRoutes) {
+                    Row(verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Surface(
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
+                            modifier = Modifier.size(40.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(Icons.Rounded.Map, contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+                            }
+                        }
+                        Text(stringResource(R.string.simulated_route_title), Modifier.weight(1f),
                             style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                         Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null,
                             tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f))
@@ -220,6 +290,83 @@ fun HomeScreen(
                         Text(stringResource(R.string.ui_history_empty_hint), style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
+                }
+            }
+        }
+    }
+}
+
+private fun formatResumeElapsed(millis: Long): String {
+    val seconds = millis.coerceAtLeast(0L) / 1000
+    return String.format(java.util.Locale.ROOT, "%02d:%02d:%02d", seconds / 3600, seconds / 60 % 60, seconds % 60)
+}
+
+@Composable
+private fun ResumableRideCard(
+    ride: ResumableRide,
+    trainerConnected: Boolean,
+    onResume: () -> Unit,
+    onDiscard: () -> Unit,
+) {
+    var confirmDiscard by remember { mutableStateOf(false) }
+    if (confirmDiscard) {
+        AlertDialog(
+            onDismissRequest = { confirmDiscard = false },
+            title = { Text(stringResource(R.string.resume_interrupted_ride_confirm_title)) },
+            text = { Text(stringResource(R.string.resume_interrupted_ride_confirm_text)) },
+            confirmButton = {
+                TextButton(onClick = { confirmDiscard = false; onDiscard() }) {
+                    Text(stringResource(R.string.resume_interrupted_ride_discard),
+                        color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmDiscard = false }) {
+                    Text(stringResource(R.string.resume_interrupted_ride_cancel))
+                }
+            },
+        )
+    }
+    RideLabCard(Modifier.fillMaxWidth(), accentGlow = MaterialTheme.colorScheme.primary) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    stringResource(R.string.resume_interrupted_ride_title),
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    formatResumeElapsed(ride.elapsedMillis),
+                    style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+            ride.simulatedRouteName?.takeIf { it.isNotBlank() }?.let { name ->
+                Text(
+                    stringResource(R.string.history_simulated_route, name),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if (!trainerConnected) {
+                Text(
+                    stringResource(R.string.resume_interrupted_ride_need_trainer),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                    onClick = onResume,
+                    enabled = trainerConnected,
+                    modifier = Modifier.weight(1f),
+                ) { Text(stringResource(R.string.ride_resume)) }
+                TextButton(onClick = { confirmDiscard = true }) {
+                    Text(stringResource(R.string.resume_interrupted_ride_discard))
                 }
             }
         }

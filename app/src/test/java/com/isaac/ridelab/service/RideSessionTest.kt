@@ -1,6 +1,7 @@
 package com.isaac.ridelab.service
 
 import com.isaac.ridelab.data.model.GattFailure
+import com.isaac.ridelab.data.model.SimulatedRouteRef
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -114,6 +115,20 @@ class RideSessionTest {
         assertEquals(0, disconnects)
     }
 
+    @Test fun simulatedRouteContextSurvivesPauseAndClearsWithTheSession() {
+        val session = RideSession {}
+        session.begin(); session.activate(1000, 42)
+        val route = SimulatedRouteRef("r1", "Route", 10_000.0)
+        session.setSimulatedRoute(route)
+        assertEquals(route, session.state.value.simulatedRoute)
+        session.pause(2000)
+        assertEquals(route, session.state.value.simulatedRoute)
+        session.resume(3000)
+        assertEquals(route, session.state.value.simulatedRoute)
+        session.end()
+        assertNull(session.state.value.simulatedRoute)
+    }
+
     @Test fun pauseFreezesClockAndPreservesConnectionsAcrossBackgroundAndResume() {
         var disconnects = 0
         val session = RideSession { disconnects++ }
@@ -137,4 +152,28 @@ class RideSessionTest {
         session.releasePreview(); session.uiHidden()
         assertEquals(1, disconnects)
     }
+    @Test fun restoredInterruptedRideContinuesClockWithoutCountingOutage() {
+        val session = RideSession {}
+        assertTrue(session.begin())
+        val route = SimulatedRouteRef("r1", "Route", 10_000.0)
+        assertTrue(session.restoreInterrupted(1_000, 42, 500, route, 250.0, 18.0))
+        assertEquals(RidePhase.ACTIVE, session.state.value.phase)
+        assertEquals(42L, session.state.value.sessionId)
+        assertEquals(500L, session.state.value.elapsedMs(1_000))
+        assertEquals(route, session.state.value.simulatedRoute)
+        assertEquals(250.0, session.state.value.virtualDistanceMeters!!, 0.0)
+        session.pause(2_000)
+        session.resume(6_000)
+        assertEquals(1_500L, session.state.value.elapsedMs(6_000))
+        assertEquals(2_500L, session.state.value.elapsedMs(7_000))
+    }
+
+    @Test fun restoreInterruptedRequiresTheStartingTransition() {
+        val session = RideSession {}
+        assertFalse(session.restoreInterrupted(1_000, 42, 500))
+        session.begin(); session.activate(1_000, 45)
+        assertFalse(session.restoreInterrupted(1_000, 42, 500))
+        assertEquals(45L, session.state.value.sessionId)
+    }
+
 }

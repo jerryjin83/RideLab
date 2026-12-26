@@ -35,7 +35,7 @@ object RideSpacing {
 fun RideLabCard(
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null,
-    contentPadding: PaddingValues = PaddingValues(16.dp),
+    contentPadding: PaddingValues = PaddingValues(14.dp),
     accentGlow: Color? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {

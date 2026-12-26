@@ -33,6 +33,8 @@ class MainActivity : ComponentActivity() {
     }
 
     private lateinit var history: HistoryViewModel
+    private lateinit var workoutLibrary: com.isaac.ridelab.ui.workout.WorkoutLibraryViewModel
+    private var handledWorkoutImportUri: String? = null
     private var pendingCsvRide: Long? = null
     private val csvDocument = registerForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
         val id = pendingCsvRide
@@ -44,12 +46,15 @@ class MainActivity : ComponentActivity() {
     private lateinit var devices: DevicesViewModel
     private var notificationStartPending = false
     private var notificationWorkoutKey: String? = null
+    private var notificationSimulatedRoute: com.isaac.ridelab.data.model.SimulatedRouteRef? = null
     private val notifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
         val requested = notificationStartPending
         val workoutKey = notificationWorkoutKey
-        notificationStartPending = false; notificationWorkoutKey = null
+        val simulatedRoute = notificationSimulatedRoute
+        notificationStartPending = false; notificationWorkoutKey = null; notificationSimulatedRoute = null
         if (requested && lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) {
-            if (workoutKey == null) devices.startRide() else devices.startWorkoutByKey(workoutKey)
+            if (simulatedRoute != null) devices.startSimulatedRoute(simulatedRoute)
+            else if (workoutKey == null) devices.startRide() else devices.startWorkoutByKey(workoutKey)
         }
     }
     private val permissions = registerForActivityResult(
@@ -57,14 +62,23 @@ class MainActivity : ComponentActivity() {
     ) {
         val selected = devices.pendingConnection
         val heartRateSelected = devices.pendingHeartRateConnection
+        val powerMeter1Selected = devices.pendingPowerMeter1Connection
+        val powerMeter2Selected = devices.pendingPowerMeter2Connection
         devices.pendingConnection = null
         devices.pendingHeartRateConnection = null
+        devices.pendingPowerMeter1Connection = null
+        devices.pendingPowerMeter2Connection = null
         val canScan = devices.scanner.refreshAvailability()
         Log.i("RideLabGatt", "Permission result address=${selected?.address} permissions=$it")
         if (lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) {
             // Retry the exact selection even on denial, so the client publishes a visible failure.
-            if (heartRateSelected != null) devices.connectHeartRate(heartRateSelected)
-            else if (selected != null) devices.connect(selected) else if (canScan) devices.scanner.start()
+            when {
+                heartRateSelected != null -> devices.connectHeartRate(heartRateSelected)
+                powerMeter1Selected != null -> devices.connectPowerMeter1(powerMeter1Selected)
+                powerMeter2Selected != null -> devices.connectPowerMeter2(powerMeter2Selected)
+                selected != null -> devices.connect(selected)
+                canScan -> devices.scanner.start()
+            }
         } else {
             Log.i("RideLabGatt", "Permission result received outside foreground; connection not started")
         }
@@ -72,12 +86,18 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        handledWorkoutImportUri = savedInstanceState?.getString("handled_workout_import_uri")
         devices = ViewModelProvider(this)[DevicesViewModel::class.java]
         notificationStartPending = savedInstanceState?.getBoolean("notification_start_pending") ?: false
         notificationWorkoutKey = savedInstanceState?.getString("notification_workout_key")
             ?: com.isaac.ridelab.workout.WorkoutId.entries.firstOrNull {
                 it.name == savedInstanceState?.getString("notification_workout")
             }?.let(com.isaac.ridelab.workout.BuiltInWorkouts::keyOf)
+        notificationSimulatedRoute = savedInstanceState?.getString("notification_route_id")?.let { id ->
+            com.isaac.ridelab.data.model.SimulatedRouteRef(id,
+                savedInstanceState.getString("notification_route_name") ?: id,
+                savedInstanceState.getDouble("notification_route_distance", 0.0))
+        }
         val ftp = ViewModelProvider(this)[com.isaac.ridelab.ui.screen.FtpViewModel::class.java]
         val erg = ViewModelProvider(this)[com.isaac.ridelab.ui.screen.ErgTargetViewModel::class.java]
         history = ViewModelProvider(this)[HistoryViewModel::class.java]
@@ -100,9 +120,10 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge(statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.rgb(9, 13, 18)))
         val appearanceModel = ViewModelProvider(this)[com.isaac.ridelab.ui.settings.AppearanceViewModel::class.java]
-        val aiModel = ViewModelProvider(this)[com.isaac.ridelab.ui.ai.AiSettingsViewModel::class.java]
-        val aiAnalysis = ViewModelProvider(this)[com.isaac.ridelab.ui.ai.AiAnalysisViewModel::class.java]
-        val workoutLibrary = ViewModelProvider(this)[com.isaac.ridelab.ui.workout.WorkoutLibraryViewModel::class.java]
+        val samplingModel = ViewModelProvider(this)[com.isaac.ridelab.ui.settings.SamplingSettingsViewModel::class.java]
+        val routeModel = ViewModelProvider(this)[com.isaac.ridelab.ui.route.SimulatedRouteViewModel::class.java]
+        val cyclingClaw = ViewModelProvider(this)[com.isaac.ridelab.ui.cyclingclaw.CyclingClawViewModel::class.java]
+        workoutLibrary = ViewModelProvider(this)[com.isaac.ridelab.ui.workout.WorkoutLibraryViewModel::class.java]
         setContent {
             RideLabTheme {
                 com.isaac.ridelab.ui.screen.AppShell(devices, history, ftp, erg,
@@ -110,30 +131,67 @@ class MainActivity : ComponentActivity() {
                     scan = {
                         devices.pendingConnection = null
                         devices.pendingHeartRateConnection = null
+                        devices.pendingPowerMeter1Connection = null
+                        devices.pendingPowerMeter2Connection = null
                         if (devices.scanner.hasPermissions()) devices.scanner.start() else requestBluetoothPermissions()
                     },
                     appSettings = { startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null))) },
                     bluetoothSettings = { startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) },
                     language = ::selectLanguage, enableOverlay = ::enableOverlay, exportCsv = ::exportCsv,
                     startWorkout = ::onStartWorkout, appearanceModel = appearanceModel,
-                    aiContent = { close ->
-                        com.isaac.ridelab.ui.ai.AiAnalysisRoute(aiAnalysis, close) {
-                            com.isaac.ridelab.ui.ai.AiSettingsRoute(aiModel)
-                        }
-                    },
+                    samplingModel = samplingModel, routeModel = routeModel,
+                    startSimulatedRoute = ::onStartSimulatedRoute,
                     startWorkoutByKey = ::onStartWorkoutKey,
                     workoutLibrary = workoutLibrary,
-                    onAskAiForRide = { sessionId, label ->
-                        aiAnalysis.focusRide(sessionId, label, getString(R.string.ai_prompt_single_ride, label))
-                    })
+                    cyclingClawContent = {
+                        com.isaac.ridelab.ui.cyclingclaw.CyclingClawRoute(
+                            cyclingClaw, routeModel, onProfileSynced = ftp::refresh
+                        )
+                    },
+                    connectPowerMeter1 = ::onPowerMeter1Selected,
+                    connectPowerMeter2 = ::onPowerMeter2Selected)
             }
         }
+        handleWorkoutImportIntent(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        // An explicit new share/open is allowed to re-import the same URI.
+        handledWorkoutImportUri = null
+        handleWorkoutImportIntent(intent)
+    }
+
+    /** .zwo opened from Downloads or shared from CyclingClaw: import it and show the library. */
+    private fun handleWorkoutImportIntent(intent: Intent?) {
+        if (intent == null) return
+        val uri = when (intent.action) {
+            Intent.ACTION_SEND -> if (Build.VERSION.SDK_INT >= 33) {
+                intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+            } else {
+                @Suppress("DEPRECATION")
+                intent.getParcelableExtra(Intent.EXTRA_STREAM)
+            }
+            Intent.ACTION_VIEW -> intent.data
+            else -> null
+        } ?: return
+        val key = uri.toString()
+        if (key == handledWorkoutImportUri) return
+        handledWorkoutImportUri = key
+        workoutLibrary.importZwoFromIntent(uri)
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
         pendingCsvRide?.let { outState.putLong("csv_ride_id", it) }
         outState.putBoolean("notification_start_pending", notificationStartPending)
         outState.putString("notification_workout_key", notificationWorkoutKey)
+        notificationSimulatedRoute?.let { route ->
+            outState.putString("notification_route_id", route.id)
+            outState.putString("notification_route_name", route.name)
+            outState.putDouble("notification_route_distance", route.totalDistanceMeters)
+        }
+        outState.putString("handled_workout_import_uri", handledWorkoutImportUri)
         super.onSaveInstanceState(outState)
     }
 
@@ -171,6 +229,8 @@ class MainActivity : ComponentActivity() {
         Log.i("RideLabGatt", "Device tapped address=${selected.address} name=${selected.name}")
         devices.pendingConnection = null
         devices.pendingHeartRateConnection = null
+        devices.pendingPowerMeter1Connection = null
+        devices.pendingPowerMeter2Connection = null
         // The client immediately publishes selection + CONNECTING (or a typed permission failure).
         devices.connect(selected)
         if (!devices.scanner.hasPermissions()) {
@@ -184,6 +244,8 @@ class MainActivity : ComponentActivity() {
         Log.i("RideLabHeartRate", "Device tapped address=${selected.address} name=${selected.name}")
         devices.pendingConnection = null
         devices.pendingHeartRateConnection = null
+        devices.pendingPowerMeter1Connection = null
+        devices.pendingPowerMeter2Connection = null
         devices.connectHeartRate(selected)
         if (!devices.scanner.hasPermissions()) {
             devices.pendingHeartRateConnection = selected
@@ -191,10 +253,36 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    internal fun onPowerMeter1Selected(selected: DiscoveredDevice) {
+        Log.i("RideLabPowerMeter", "Device 1 tapped address=${selected.address} name=${selected.name}")
+        devices.pendingConnection = null
+        devices.pendingHeartRateConnection = null
+        devices.pendingPowerMeter1Connection = null
+        devices.pendingPowerMeter2Connection = null
+        devices.connectPowerMeter1(selected)
+        if (!devices.scanner.hasPermissions()) {
+            devices.pendingPowerMeter1Connection = selected
+            requestBluetoothPermissions()
+        }
+    }
+
+    internal fun onPowerMeter2Selected(selected: DiscoveredDevice) {
+        Log.i("RideLabPowerMeter", "Device 2 tapped address=${selected.address} name=${selected.name}")
+        devices.pendingConnection = null
+        devices.pendingHeartRateConnection = null
+        devices.pendingPowerMeter1Connection = null
+        devices.pendingPowerMeter2Connection = null
+        devices.connectPowerMeter2(selected)
+        if (!devices.scanner.hasPermissions()) {
+            devices.pendingPowerMeter2Connection = selected
+            requestBluetoothPermissions()
+        }
+    }
+
     private fun onStartRide() {
         if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(this,
                 Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-            notificationStartPending = true; notificationWorkoutKey = null
+            notificationStartPending = true; notificationWorkoutKey = null; notificationSimulatedRoute = null
             notifications.launch(Manifest.permission.POST_NOTIFICATIONS)
         } else devices.startRide()
     }
@@ -205,9 +293,17 @@ class MainActivity : ComponentActivity() {
     private fun onStartWorkoutKey(key: String) {
         if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(this,
                 Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-            notificationStartPending = true; notificationWorkoutKey = key
+            notificationStartPending = true; notificationWorkoutKey = key; notificationSimulatedRoute = null
             notifications.launch(Manifest.permission.POST_NOTIFICATIONS)
         } else devices.startWorkoutByKey(key)
+    }
+
+    private fun onStartSimulatedRoute(route: com.isaac.ridelab.data.model.SimulatedRouteRef) {
+        if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(this,
+                Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            notificationStartPending = true; notificationWorkoutKey = null; notificationSimulatedRoute = route
+            notifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else devices.startSimulatedRoute(route)
     }
 
     private fun enableOverlay() {

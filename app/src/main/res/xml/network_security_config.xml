@@ -1,10 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <network-security-config>
-    <!-- The user authorized application-level cleartext configuration if needed for arbitrary
-         RFC1918 LAN IPv4 endpoints. Android cannot express subnet ranges in domain-config.
-         This platform opt-in is broader than the application policy: AiEndpointPolicy and
-         AiHttpTransport enforce private IPv4/loopback, explicit local HTTP consent and
-         no redirects before sending. .local names must resolve to private/loopback addresses.
-         Cloud providers remain HTTPS-only. All new networking must reuse the same gate. -->
+    <!-- Cleartext is enabled at the platform level only because Android cannot express
+         RFC1918 subnets in domain-config. CyclingClawEndpointPolicy and CyclingClawClient
+         enforce HTTPS, private IPv4/loopback, explicit local HTTP consent, no redirects
+         and bounded responses before any request. .local names must resolve to
+         private/loopback addresses. CyclingClaw is the only network destination. -->
     <base-config cleartextTrafficPermitted="true" />
 </network-security-config>

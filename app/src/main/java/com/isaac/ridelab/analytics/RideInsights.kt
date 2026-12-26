@@ -18,6 +18,7 @@ data class RideInsights(
     val cadenceCoverage: SensorCoverage,
     val speedCoverage: SensorCoverage,
     val cadenceBands: List<CadenceBand>?,
+    val virtualDistanceKm: Double? = null,
 ) {
     val energyEstimate: CyclingEnergyEstimate? get() = CyclingEnergyCalculator.estimate(workKilojoules)
 }
@@ -36,7 +37,11 @@ object RideInsightsCalculator {
         else -> 4
     }
 
-    fun calculate(samples: List<RideSample>, session: RideSession): RideInsights {
+    fun calculate(
+        samples: List<RideSample>,
+        session: RideSession,
+        gradePctAtDistance: ((Double) -> Double)? = null
+    ): RideInsights {
         val duration = session.durationMillis.coerceAtLeast(0)
         // Duplicate timestamps do not create coverage or count energy twice.
         val points = samples.filter { it.elapsedMillis in 0..duration }
@@ -80,6 +85,7 @@ object RideInsightsCalculator {
             if (cadenceTime == 0L) null else bands.mapIndexed { index, millis ->
                 CadenceBand(index, millis, millis * 100.0 / cadenceTime)
             },
+            virtualDistanceKm = VirtualDistanceCalculator.distanceKm(points, session, gradePctAtDistance),
         )
     }
 }

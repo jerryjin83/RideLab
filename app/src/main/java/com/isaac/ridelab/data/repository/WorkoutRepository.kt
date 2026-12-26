@@ -46,7 +46,12 @@ class WorkoutRepository(private val storageDir: File) {
     fun find(key: String): WorkoutDefinition? =
         BuiltInWorkouts.findByKey(key) ?: mutableWorkouts.value.firstOrNull { it.key == key }
 
-    fun importZwo(input: InputStream, displayName: String? = null): WorkoutImportResult {
+    fun importZwo(
+        input: InputStream,
+        displayName: String? = null,
+        source: WorkoutSource = WorkoutSource.IMPORTED_ZWO
+    ): WorkoutImportResult {
+        require(source == WorkoutSource.IMPORTED_ZWO || source == WorkoutSource.CYCLINGCLAW)
         val raw = try {
             readBounded(input, ZwoParser.MAX_BYTES + 1)
         } catch (e: Exception) {
@@ -55,11 +60,15 @@ class WorkoutRepository(private val storageDir: File) {
         }
         if (raw.size > ZwoParser.MAX_BYTES) return WorkoutImportResult.ParseFailed(ZwoParseError.FILE_TOO_LARGE)
 
-        val id = UUID.randomUUID().toString()
+        val id = if (source == WorkoutSource.CYCLINGCLAW) {
+            "$CYCLINGCLAW_ID_PREFIX${UUID.randomUUID()}"
+        } else {
+            UUID.randomUUID().toString()
+        }
         val key = keyForImportedId(id)
         val parsed = ZwoParser.parse(raw, key = key, fallbackName = displayName)
         if (parsed is ZwoParseResult.Failure) return WorkoutImportResult.ParseFailed(parsed.error)
-        val definition = (parsed as ZwoParseResult.Success).definition
+        val definition = (parsed as ZwoParseResult.Success).definition.copy(source = source)
 
         synchronized(lock) {
             try {
@@ -101,8 +110,13 @@ class WorkoutRepository(private val storageDir: File) {
             if (!SAFE_ID.matches(id)) return@mapNotNull null
             try {
                 val bytes = file.readBytes()
+                val source = if (id.startsWith(CYCLINGCLAW_ID_PREFIX)) {
+                    WorkoutSource.CYCLINGCLAW
+                } else {
+                    WorkoutSource.IMPORTED_ZWO
+                }
                 when (val result = ZwoParser.parse(bytes, key = keyForImportedId(id), fallbackName = id)) {
-                    is ZwoParseResult.Success -> result.definition.takeIf { it.source == WorkoutSource.IMPORTED_ZWO }
+                    is ZwoParseResult.Success -> result.definition.copy(source = source)
                     is ZwoParseResult.Failure -> null
                 }
             } catch (_: Exception) {
@@ -126,6 +140,8 @@ class WorkoutRepository(private val storageDir: File) {
 
     companion object {
         private const val IMPORTED_PREFIX = "zwo:"
+        // Prefix on the file id is how source survives reload without a schema change.
+        private const val CYCLINGCLAW_ID_PREFIX = "cyclingclaw_"
         private val SAFE_ID = Regex("^[a-zA-Z0-9_-]{1,64}$")
 
         fun keyForImportedId(id: String): String = "$IMPORTED_PREFIX$id"

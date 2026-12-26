@@ -41,7 +41,7 @@ abstract class RideDao {
         AVG(s.heartRateBpm) AS averageHeartRate, MAX(s.heartRateBpm) AS maximumHeartRate,
         AVG(s.cadenceRpm) AS averageCadence, MAX(s.cadenceRpm) AS maximumCadence
         FROM ride_sessions r LEFT JOIN ride_samples s ON s.sessionId = r.id
-        WHERE r.status IN ('COMPLETED', 'ABORTED')
+        WHERE r.status IN ('COMPLETED', 'ABORTED', 'ACTIVE')
         GROUP BY r.id ORDER BY r.startTimeEpochMillis DESC, r.id DESC""")
     abstract fun observeHistory(): kotlinx.coroutines.flow.Flow<List<com.isaac.ridelab.data.model.RideHistoryEntry>>
 
@@ -52,8 +52,16 @@ abstract class RideDao {
     @Insert abstract suspend fun insertSession(session: RideSession): Long
     @Insert abstract suspend fun insertSample(sample: RideSample)
     @Query("SELECT * FROM ride_sessions WHERE id = :id") abstract suspend fun session(id: Long): RideSession?
+    @Query("SELECT * FROM ride_sessions WHERE status = 'ACTIVE' ORDER BY startTimeEpochMillis DESC, id DESC LIMIT 1")
+    abstract suspend fun activeSession(): RideSession?
     @Query("SELECT * FROM ride_samples WHERE sessionId = :id ORDER BY elapsedMillis") abstract suspend fun samples(id: Long): List<RideSample>
     @Query("SELECT COUNT(*) FROM ride_sessions") abstract suspend fun sessionCount(): Int
+
+    /** Reactivate an explicitly resumed history interruption when no other ride owns the active slot. */
+    @Query("""UPDATE ride_sessions SET status = 'ACTIVE', activeSlot = 1, endTimeEpochMillis = NULL
+        WHERE id = :id AND status = 'ABORTED'
+        AND NOT EXISTS (SELECT 1 FROM ride_sessions WHERE status = 'ACTIVE')""")
+    abstract suspend fun reactivateAbortedSession(id: Long): Int
 
     @Query("UPDATE ride_sessions SET durationMillis = :duration, lastTargetPowerWatts = COALESCE(:target, lastTargetPowerWatts) WHERE id = :id AND status = 'ACTIVE'")
     abstract suspend fun checkpoint(id: Long, duration: Long, target: Int?)

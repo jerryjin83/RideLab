@@ -31,6 +31,19 @@ class WorkoutLibraryViewModel(application: Application) : AndroidViewModel(appli
     private val mutableNotice = MutableStateFlow<WorkoutLibraryNotice?>(null)
     val notice: StateFlow<WorkoutLibraryNotice?> = mutableNotice.asStateFlow()
 
+    /** Set when a .zwo arrives from another app; AppShell opens the library and consumes it. */
+    private val mutableLibraryRequested = MutableStateFlow(false)
+    val libraryRequested: StateFlow<Boolean> = mutableLibraryRequested.asStateFlow()
+
+    fun consumeLibraryRequest() {
+        mutableLibraryRequested.value = false
+    }
+
+    fun importZwoFromIntent(uri: Uri) {
+        mutableLibraryRequested.value = true
+        importZwo(uri)
+    }
+
     fun dismissNotice() {
         mutableNotice.value = null
     }

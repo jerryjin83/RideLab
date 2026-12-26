@@ -29,12 +29,12 @@ class HistoryGroupsTest {
         assertEquals(2025, groupRideHistory(listOf(row), ZoneId.of("UTC")).single().year)
     }
 
-    @Test fun activeExcludedInterruptedRetainedAndEmptyWorks() {
+    @Test fun resumableActiveRideAppearsInHistoryAlongsideInterruptedAndEmptyWorks() {
         val rows = listOf(ride(1, "2026-10-01T00:00:00Z", StoredRideStatus.ACTIVE),
             ride(2, "2026-10-01T00:00:00Z", StoredRideStatus.ABORTED))
         val group = groupRideHistory(rows, zone).single()
-        assertEquals(1, group.rideCount)
-        assertEquals(2L, group.months.single().rides.single().session.id)
+        assertEquals(2, group.rideCount)
+        assertEquals(listOf(2L, 1L), group.months.single().rides.map { it.session.id })
         assertTrue(groupRideHistory(emptyList(), zone).isEmpty())
     }
 }

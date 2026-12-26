@@ -12,8 +12,7 @@ internal data class HistoryYear(val year: Int, val months: List<HistoryMonth>) {
 
 /** Calendar groups use the same local time zone as the displayed ride start time. */
 internal fun groupRideHistory(rides: List<RideHistoryEntry>, zone: ZoneId): List<HistoryYear> =
-    rides.filter { it.session.status != StoredRideStatus.ACTIVE }
-        .sortedWith(compareByDescending<RideHistoryEntry> { it.session.startTimeEpochMillis }
+    rides.sortedWith(compareByDescending<RideHistoryEntry> { it.session.startTimeEpochMillis }
             .thenByDescending { it.session.id })
         .groupBy { Instant.ofEpochMilli(it.session.startTimeEpochMillis).atZone(zone).year }
         .toSortedMap(compareByDescending { it })

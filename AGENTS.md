@@ -42,7 +42,7 @@ BLE communication must NOT live inside Activity or Compose UI.
 RideRecordingService owns trainer and heart-rate connections, including preview
 connections before a ride. ACTIVE and PAUSED rides retain those connections in a connectedDevice
 foreground service. Activity/ViewModel teardown must not disconnect an active ride.
-RideRecordingService also owns approximately 1 Hz Room recording. BLE callbacks must
+RideRecordingService also owns Room recording at the configured 1–4 Hz sampling rate (default 1 Hz). BLE callbacks must
 not write to the database. STOPPING retains connections until the final sample/session
 transaction finishes. Activity recreation/binding must never create a database session.
 Explicit End finishes recording without disconnecting BLE. Retained devices keep the
@@ -51,12 +51,20 @@ freeze active elapsed time/sampling and workout progression, without changing ER
 
 Compose is presentation only.
 
-Optional AI analysis is explicitly user-started and read-only. Keep SQL execution in
-AiRideDataRepository with its native read-only handle, SELECT guard, cancellation and
-result limits. Reuse current settings and historical snapshots without backfilling.
-Use existing analytics calculators; model instructions/skills are not new formulas.
-Never expose API keys, file/network tools, writes or trainer control through SQL/tools.
-Do not automatically upload rides or start analysis on restoration. See docs/AI_ANALYSIS.md.
+CyclingClaw is the only permitted outbound network destination. Sign-in, FTP/body
+weight sync, course listing and .zwo import are explicitly user-started; never add
+background sync or another cloud provider. Keep URL validation, redirect refusal, timeouts and response
+bounds in CyclingClawEndpointPolicy and CyclingClawClient. Encrypt only the server
+URL, username and bearer token in no-backup storage; never store the password. Route
+imported bytes through the existing WorkoutRepository/ZwoParser. Local ride data must
+never be uploaded automatically. Simulated-route roadbooks go only through CyclingClaw;
+OpenStreetMap tiles prefer the authenticated CyclingClaw tile proxy, with a bounded
+`tile.openstreetmap.org` direct fallback only when that proxy is unavailable. Simulated-route
+mode must never dispatch ERG targets; it may dispatch FTMS/FE-C slope simulation instead.
+Street View is opt-in per simulated ride, goes only through the authenticated CyclingClaw
+proxy, and never communicates directly with Google from the phone. Keep its API key server-side;
+do not persist Street View images (Google policy). Only pano IDs/coverage metadata may be cached.
+See docs/STREETVIEW.md, docs/CYCLINGCLAW_INTEGRATION.md and docs/SIMULATED_ROUTES.md.
 
 For UI work, follow docs/UI_ARCHITECTURE.md. Keep screen rendering separate from
 route/ViewModel wiring. Reuse existing service state rather than a second mutable
@@ -73,6 +81,12 @@ Use enum/sealed/data types instead of values such as:
 All visible UI text must come from Android string resources.
 
 Keep trainer power and external power meter power as separate values.
+
+Two optional external Cycling Power meters can connect in addition to the trainer
+(`externalPowerWatts`, `externalPowerWatts2`). During a ride both are shown separately.
+For TCX upload, Watts prefers external meter 1, then external meter 2, then trainer power
+per sample. Post-ride analysis shows paired statistics between the two external meters,
+or trainer vs the available external meter. Never merge these sources into one value.
 
 Trainer control source and power measurement source are separate concepts.
 

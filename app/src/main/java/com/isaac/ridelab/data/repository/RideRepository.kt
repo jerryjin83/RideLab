@@ -37,6 +37,8 @@ class RoomRideRepository(private val dao: RideDao, private val currentFtp: suspe
     suspend fun restoreHistory(rides: List<com.isaac.ridelab.export.BackupRide>) = dao.restoreHistory(rides)
     suspend fun deleteHistory(id: Long): Boolean = dao.deleteHistory(id) == 1
     suspend fun analyticsSession(id: Long) = dao.session(id)
+    suspend fun activeSession(): RideSession? = dao.activeSession()
+    suspend fun reactivateAbortedSession(id: Long): Boolean = dao.reactivateAbortedSession(id) == 1
     suspend fun historySamples(id: Long) = dao.samples(id)
     fun observeHistory() = dao.observeHistory()
     override suspend fun recoverInterrupted() = dao.recoverInterrupted()

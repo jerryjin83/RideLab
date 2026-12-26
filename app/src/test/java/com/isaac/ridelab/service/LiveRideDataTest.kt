@@ -33,4 +33,32 @@ class LiveRideDataTest {
         val data = LiveRideData.snapshot(trainer, hr, 1000)
         assertNull(data.trainerPowerWatts); assertNull(data.heartRateBpm)
     }
+
+    @Test fun twoExternalPowerMetersAreSampledSeparatelyFromTrainerPower() {
+        val trainer = GattDeviceState(connection = ConnectionState.STREAMING, measurementSource = MeasurementSource.CYCLING_POWER,
+            cyclingPower = CyclingPowerLiveData(CyclingPowerMeasurement(0, 100, null, null), 1000, null))
+        val meter1 = GattDeviceState(connection = ConnectionState.STREAMING, measurementSource = MeasurementSource.CYCLING_POWER,
+            cyclingPower = CyclingPowerLiveData(CyclingPowerMeasurement(0, 96, null, null), 1000, null))
+        val meter2 = GattDeviceState(connection = ConnectionState.STREAMING, measurementSource = MeasurementSource.CYCLING_POWER,
+            cyclingPower = CyclingPowerLiveData(CyclingPowerMeasurement(0, 99, null, null), 1000, null))
+        val data = LiveRideData.snapshot(trainer, HeartRateState(), 2000, meter1, meter2)
+        assertEquals(100, data.trainerPowerWatts)
+        assertEquals(96, data.externalPowerWatts)
+        assertEquals(99, data.externalPowerWatts2)
+        val sample = data.sample(1, 1000, 0)
+        assertEquals(96, sample.externalPowerWatts)
+        assertEquals(99, sample.externalPowerWatts2)
+    }
+
+    @Test fun staleDisconnectedAndNonCyclingPowerMetersStayNull() {
+        val fresh = GattDeviceState(connection = ConnectionState.STREAMING, measurementSource = MeasurementSource.CYCLING_POWER,
+            cyclingPower = CyclingPowerLiveData(CyclingPowerMeasurement(0, 96, null, null), 1000, null))
+        val disconnected = fresh.copy(connection = ConnectionState.DISCONNECTED)
+        val ftmsOnly = GattDeviceState(connection = ConnectionState.STREAMING, measurementSource = MeasurementSource.FTMS)
+        val snapshot = LiveRideData.snapshot(GattDeviceState(), HeartRateState(), 2000, fresh, disconnected)
+        assertEquals(96, snapshot.externalPowerWatts)
+        assertNull(snapshot.externalPowerWatts2)
+        assertNull(LiveRideData.snapshot(GattDeviceState(), HeartRateState(), 6000, fresh, null).externalPowerWatts)
+        assertNull(LiveRideData.snapshot(GattDeviceState(), HeartRateState(), 2000, ftmsOnly, null).externalPowerWatts)
+    }
 }

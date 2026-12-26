@@ -22,5 +22,13 @@ data class RideSession(
     val activeSlot: Int? = 1,
     val analyticsFtpWatts: Int? = null,
     val bodyWeightKg: Double? = null,
+    val simulatedRouteId: String? = null,
+    /** Snapshot of the simulated-route setup; null for ordinary rides and old rows. */
+    val simulationBikeWeightKg: Double? = null,
+    val simulationTirePressurePsi: Double? = null,
+    /** Name shown in history even if the imported roadbook is later deleted. */
+    val simulatedRouteName: String? = null,
+    /** CdA used for virtual speed, snapshotted at ride start. Null = legacy/default. */
+    val simulationCdaM2: Double? = null,
 )
 

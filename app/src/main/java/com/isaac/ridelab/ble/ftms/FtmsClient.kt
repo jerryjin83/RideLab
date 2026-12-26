@@ -22,12 +22,14 @@ import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
 import androidx.core.content.ContextCompat
+import com.isaac.ridelab.analytics.VirtualDistanceCalculator
 import com.isaac.ridelab.ble.BleUuids
 import com.isaac.ridelab.ble.fec.FecOverBleTrainerController
 import com.isaac.ridelab.ble.fec.TrainerErgProfile
 import com.isaac.ridelab.ble.fec.FecStatus
 import com.isaac.ridelab.ble.control.*
 import com.isaac.ridelab.data.model.ConnectionState
+import kotlin.math.roundToInt
 import com.isaac.ridelab.data.model.DiscoveredDevice
 import com.isaac.ridelab.data.model.GattCharacteristicInfo
 import com.isaac.ridelab.data.model.GattDeviceState
@@ -35,13 +37,25 @@ import com.isaac.ridelab.data.model.GattFailure
 import com.isaac.ridelab.data.model.GattIssue
 import com.isaac.ridelab.data.model.GattServiceInfo
 import com.isaac.ridelab.data.model.TrainerMetrics
+import com.isaac.ridelab.data.model.TimedMetric
+import com.isaac.ridelab.data.model.SimulatedDevices
 import com.isaac.ridelab.data.model.MeasurementSource
 import com.isaac.ridelab.data.model.CyclingPowerLiveData
 import com.isaac.ridelab.ble.power.CyclingPowerParser
+import com.isaac.ridelab.ble.power.CyclingPowerMeasurement
 import com.isaac.ridelab.ble.power.CyclingPowerParseResult
 import com.isaac.ridelab.ble.power.CrankCadenceCalculator
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+
+/** Synthetic T3 is a full ERG trainer for development; 1 W steps match course targets. */
+internal fun simulatedT3TrainerCapabilities() = TrainerCapabilities(
+    protocol = ControlProtocol.FTMS,
+    powerRange = TrainerErgProfile(50, 1500),
+    limitSource = LimitSource.DEVICE_REPORTED,
+    automaticErg = true,
+    indoorSimulation = true,
+)
 
 /** One selected device, native GATT discovery and FTMS/Cycling Power data.
  * Public calls and all state updates run on the main thread. Experimental FE-C is delegated.
@@ -52,6 +66,7 @@ class FtmsClient(context: Context) {
     private val handler = Handler(Looper.getMainLooper())
     private val mutableState = MutableStateFlow(GattDeviceState())
     val state = mutableState.asStateFlow()
+    private var simulated = false
     private var gatt: BluetoothGatt? = null
     private var measurementCharacteristic: BluetoothGattCharacteristic? = null
     private val crankCadence = CrankCadenceCalculator()
@@ -66,6 +81,18 @@ class FtmsClient(context: Context) {
     /** Sole dispatch point for both callers; never broadcast to both protocols. */
     fun setTargetPower(watts: Int, owner: ControlOwner, workoutOwnsControl: Boolean): Boolean {
         val current = state.value
+        if (simulated) {
+            if (!TrainerControlPolicy.permits(current.control, watts, owner, workoutOwnsControl)) {
+                Log.w(TAG, "Simulated target rejected watts=$watts owner=$owner workoutOwner=$workoutOwnsControl " +
+                    "autoErg=${current.capabilities.automaticErg} status=${current.ftmsControl.status} " +
+                    "range=${current.capabilities.powerRange} capabilityIssue=${current.capabilities.issue}")
+                return false
+            }
+            mutableState.value = current.copy(ftmsControl = current.ftmsControl.copy(
+                status = ControlStatus.ACCEPTED, requestedWatts = watts, acceptedWatts = watts,
+                acceptedGradeHundredths = null, simulationActive = false, issue = null, resultCode = 0))
+            return true
+        }
         if (!current.isActive || !TrainerControlPolicy.permits(current.control, watts, owner, workoutOwnsControl)) {
             Log.w(TAG, "Trainer target rejected watts=$watts owner=$owner workoutOwner=$workoutOwnsControl control=${current.control}")
             return false
@@ -77,6 +104,115 @@ class FtmsClient(context: Context) {
                 state.value.fec.status in setOf(FecStatus.WRITING, FecStatus.SENT)
             }, ftms = { target -> ftmsControl?.setTargetPower(target) == true })
     }
+    /**
+     * Send the current roadbook grade as trainer resistance (never ERG). FTMS uses
+     * Set Indoor Bike Simulation Parameters (0x11); FE-C uses Track Resistance
+     * page 0x33. Crr/Cw match the virtual-speed model so both agree.
+     */
+    fun setSimulationGrade(
+        gradePct: Double,
+        crr: Double = VirtualDistanceCalculator.CRR,
+        cdaM2: Double = VirtualDistanceCalculator.CDA_M2
+    ): Boolean {
+        val current = state.value
+        val capabilities = current.capabilities
+        if (!current.isActive || !capabilities.indoorSimulation || !gradePct.isFinite()) return false
+        val grade = gradePct.coerceIn(-100.0, 100.0)
+        val effectiveCrr = crr.takeIf { it.isFinite() && it in 0.001..0.02 }
+            ?: VirtualDistanceCalculator.CRR
+        val effectiveCda = VirtualDistanceCalculator.validCdaM2(cdaM2)
+            ?: VirtualDistanceCalculator.CDA_M2
+        if (simulated) {
+            val gradeHundredths = (grade * 100.0).roundToInt().coerceIn(-10_000, 10_000)
+            mutableState.value = state.value.copy(ftmsControl = state.value.ftmsControl.copy(
+                status = ControlStatus.ACCEPTED, requestedGradeHundredths = gradeHundredths,
+                acceptedGradeHundredths = gradeHundredths, simulationActive = true,
+                acceptedWatts = null, issue = null, resultCode = 0))
+            Log.i(TAG, "Simulated T3 accepted grade=$grade crr=$effectiveCrr cda=$effectiveCda")
+            return true
+        }
+        val result = when (capabilities.protocol) {
+            ControlProtocol.FTMS -> ftmsControl?.setSimulation(
+                (grade * 100.0).roundToInt().coerceIn(-10_000, 10_000),
+                (effectiveCrr / 0.0001).roundToInt().coerceIn(0, 255),
+                (effectiveCda * VirtualDistanceCalculator.AIR_DENSITY_KG_M3 / 0.01)
+                    .roundToInt().coerceIn(0, 255)
+            ) == true
+            ControlProtocol.FEC -> {
+                fec.sendTrackResistance(grade, effectiveCrr)
+                state.value.fec.status in setOf(FecStatus.WRITING, FecStatus.SENT)
+            }
+            ControlProtocol.NONE -> false
+        }
+        if (!result) Log.w(TAG, "Trainer simulation grade rejected gradePct=$grade protocol=${capabilities.protocol}")
+        return result
+    }
+
+    /** Debug-only synthetic T3 connection. It never opens a GATT connection. */
+    fun startSimulatedT3() {
+        if (closed) return
+        disconnect()
+        simulated = true
+        mutableState.value = GattDeviceState(
+            device = SimulatedDevices.t3,
+            connection = ConnectionState.STREAMING,
+            services = listOf(GattServiceInfo(BleUuids.FITNESS_MACHINE, 0,
+                listOf(GattCharacteristicInfo(FtmsConstants.INDOOR_BIKE_DATA, 0x10, emptyList())))),
+            discoveryComplete = true,
+            measurementSource = MeasurementSource.FTMS,
+            capabilities = simulatedT3TrainerCapabilities(),
+            ftmsControl = FtmsControlState(status = ControlStatus.READY, simulationSupported = true)
+        )
+        Log.i(TAG, "Simulated T3 connected address=${SimulatedDevices.T3_ADDRESS}")
+    }
+
+    /** Debug-only synthetic standalone power meter. Never opens a GATT connection. */
+    fun startSimulatedPowerMeter(meterNumber: Int) {
+        if (closed) return
+        disconnect()
+        simulated = true
+        val device = if (meterNumber == 2) SimulatedDevices.powerMeter2 else SimulatedDevices.powerMeter1
+        mutableState.value = GattDeviceState(
+            device = device,
+            connection = ConnectionState.STREAMING,
+            services = listOf(GattServiceInfo(BleUuids.CYCLING_POWER, 0,
+                listOf(GattCharacteristicInfo(CyclingPowerParser.MEASUREMENT_UUID, 0x10, emptyList())))),
+            discoveryComplete = true,
+            measurementSource = MeasurementSource.CYCLING_POWER,
+            cyclingPower = CyclingPowerLiveData(CyclingPowerMeasurement(0, 0, null, null),
+                SystemClock.elapsedRealtime(), null),
+        )
+        Log.i(TAG, "Simulated power meter connected address=${device.address}")
+    }
+
+    /** Debug-only synthetic watt reading for an external power meter (main thread). */
+    fun updateSimulatedPowerMeter(nowMs: Long, powerWatts: Int) {
+        if (!simulated) return
+        val current = state.value
+        val live = current.cyclingPower ?: return
+        mutableState.value = current.copy(
+            cyclingPower = live.copy(
+                measurement = live.measurement.copy(instantaneousPowerWatts = powerWatts),
+                receivedAtMs = nowMs,
+            ),
+            notificationCount = current.notificationCount + 1,
+        )
+    }
+
+    /** Debug-only metrics from the simulator loop (main thread). */
+    fun updateSimulatedMetrics(nowMs: Long, powerWatts: Int, cadenceRpm: Double, speedKph: Double) {
+        if (!simulated) return
+        val current = state.value
+        mutableState.value = current.copy(
+            metrics = TrainerMetrics(
+                speedKph = TimedMetric(speedKph, nowMs),
+                cadenceRpm = TimedMetric(cadenceRpm, nowMs),
+                trainerPowerWatts = TimedMetric(powerWatts, nowMs)
+            ),
+            notificationCount = current.notificationCount + 1
+        )
+    }
+
     private val timeout = Runnable {
         Log.e(TAG, "Operation timeout phase=${state.value.connection} address=${state.value.device?.address}")
         fail(GattFailure.TIMEOUT)
@@ -372,6 +508,12 @@ class FtmsClient(context: Context) {
     }
 
     fun disconnect() {
+        if (simulated) {
+            simulated = false
+            mutableState.value = state.value.copy(connection = ConnectionState.DISCONNECTED,
+                metrics = TrainerMetrics(), cyclingPower = null, issue = null)
+            return
+        }
         if (gatt != null) Log.i(TAG, "Disconnect requested address=${state.value.device?.address}")
         val clean = releaseGatt()
         // Retain the discovered UUIDs for diagnosis, but never show old measurements as live.

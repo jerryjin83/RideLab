@@ -51,31 +51,28 @@ Ownership:
 - RideRecordingService exclusively owns BLE, workout timing and recording. Untouched.
 
 Where to add features:
-Optional AI connection setup lives in ui/ai. AiSettingsRoute collects its separate
-ViewModel; AiSettingsCard renders immutable state and dispatches typed edits. The
-controller/store/probe own configuration, encrypted persistence and explicit network
-requests. MainActivity supplies the independent AI bottom-tab content slot in AppShell.
-AiAnalysisRoute renders the analysis page directly, with AiSettingsRoute as its provider
-configuration card. General Settings no longer hosts AI entry points. Activity-scoped
-ViewModels retain drafts/results and in-flight analysis across tab changes; navigation
-never starts, retries or cancels a request. Existing ride/settings callbacks are preserved. There
-is no BLE, Room, ride state or trainer tool reference in the settings component. New providers
-belong in ai/AiProvider and their wire protocol adapter, never Compose. See AI_SERVICES.md.
-The requested analysis extension has a separate AiAnalysisRoute/immutable state and
-ViewModel/controller. AiRideDataRepository is the only SQL data adapter: a bounded
-OPEN_READONLY handle on the existing Room file plus bound current-profile values.
-Existing repositories/calculators provide exact metrics. AI has no write or trainer
-tools. Instructions live in assets/ai_skills; native tool protocols and budgets live
-in ai, never in Compose. Saved credentials are reused without passing them into the
-analysis renderer. See AI_ANALYSIS.md for disclosure, data dictionary and verification.
+CyclingClaw is the only outbound network destination. Its login, course-list and import
+state lives in ui/cyclingclaw: CyclingClawViewModel owns the explicit login/refresh/import
+actions and immutable CyclingClawUiState; CyclingClawRoute renders that state and
+dispatches typed actions. MainActivity supplies the CyclingClaw bottom-tab content slot in
+AppShell (replacing the removed AI tab). The CyclingClawClient owns requests to the
+configured server; CyclingClawEndpointPolicy enforces HTTPS, explicit LAN HTTP consent,
+no redirects and bounded responses. CyclingClawAccountStore encrypts the server URL,
+username and bearer token in no-backup storage; the password is never stored. Requests
+only run after an explicit user action and there is no background sync. Imported bytes
+still go through the existing WorkoutRepository/ZwoParser validation. There is no BLE,
+Room ride state or trainer control reference in these components. See
+CYCLINGCLAW_INTEGRATION.md.
 
-Analysis now defaults to the COMPATIBLE enum mode. AiCompatibilitySummary performs
-paged full-history reads via RideHistorySummaryProvider through the existing data adapter and reuses AiRideMetrics;
-AiAnalysisEngine then uses startPlain on the same model adapter for one ordinary
-request. Compose only renders mode/scope/evidence and forwards selection. The TOOLS
-mode and its guarded model-directed queries remain intact. No second Room owner,
-network module, service state or persistence mechanism is introduced. Mode choice
-is ViewModel presentation state; it never triggers reads/uploads by itself.
+The workout library distinguishes CyclingClaw imports from local .zwo imports in its
+source filter (all / built-in / imported / CyclingClaw) and renders non-built-in rows
+with swipe-to-delete that opens the existing delete confirmation. Built-in workouts
+remain non-deletable.
+
+HistoryViewModel also owns the explicit completed-ride Strava upload state. The
+History detail button builds TCX locally and submits it through CyclingClawClient;
+the app never talks to Strava directly. Only the notice dialog and button read this
+state; RideRecordingService, BLE, and the Room ride model are unchanged.
 
 Home/History/Settings companion polish keeps screen/action contracts intact. Home puts
 device readiness before Start and uses compact profile values. HistoryBackupControls
@@ -105,9 +102,10 @@ cards on a pale tinted background and transparent list rows. Home moves its guid
 into the app bar and presents workouts/profile values as cards. Ride keeps power,
 heart rate, cadence, a compact empty chart and manual ERG visible with less scrolling.
 History uses compact year/month filter chips and emphasized power/heart-rate summaries.
-AI is a top-level tab with segmented mode selection, preset chips and an on-demand
-data-scope dialog. Settings groups overlay, appearance/language and direct history
-export/restore entry points; document launchers still call HistoryViewModel.
+CyclingClaw is a top-level tab with an explicit login form, refresh and per-course
+import actions; no request is sent until the user acts. Settings groups overlay,
+appearance/language and direct history export/restore entry points; document launchers
+still call HistoryViewModel.
 
 Ride page live curves use a bounded five-minute LiveRideTrend in DevicesViewModel,
 sampling existing fresh sensor state once per second while the Activity is visible.

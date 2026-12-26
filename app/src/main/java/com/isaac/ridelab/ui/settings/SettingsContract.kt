@@ -8,7 +8,8 @@ import com.isaac.ridelab.locale.AppLanguage
 data class SettingsUiState(val profile: FtpState, val overlay: RideOverlayState,
     val overlayAvailable: Boolean, val appearance: Appearance,
     val language: AppLanguage = AppLanguage.SYSTEM,
-    val overlayPreferences: com.isaac.ridelab.data.repository.OverlayPreferences = com.isaac.ridelab.data.repository.OverlayPreferences())
+    val overlayPreferences: com.isaac.ridelab.data.repository.OverlayPreferences = com.isaac.ridelab.data.repository.OverlayPreferences(),
+    val samplingHz: Int = 1)
 
 class SettingsActions(
     val saveFtp: (Int?, () -> Unit) -> Unit,
@@ -18,4 +19,5 @@ class SettingsActions(
     val disableOverlay: () -> Unit,
     val appearance: (AppearanceAction) -> Unit,
     val saveOverlay: (com.isaac.ridelab.data.repository.OverlayPreferences) -> Unit = {},
+    val samplingFrequency: (Int) -> Unit = {},
 )

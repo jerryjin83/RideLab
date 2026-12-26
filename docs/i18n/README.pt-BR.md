@@ -22,7 +22,7 @@ RideLab é um aplicativo Android nativo feito com Kotlin e Jetpack Compose. Cone
 - **Painel ao vivo:** potência, frequência cardíaca, cadência, tempo e gráficos dos últimos cinco minutos.
 - **ERG manual:** entrada numérica, ajustes de ±5 W, aplicação explícita e metas salvas por rolo. Restaurar uma preferência não envia comandos.
 - **Treinos:** sessões integradas, teste FTP de rampa e teste inicial sem FTP conhecido. O ERG automático está restrito aos ThinkRider X2 MAX reconhecidos.
-- **Gravação em segundo plano:** um serviço em primeiro plano mantém conexões e grava no Room a aproximadamente 1 Hz ao trocar de app, bloquear ou girar a tela.
+- **Gravação em segundo plano:** um serviço em primeiro plano mantém conexões e grava no Room 1–4 Hz (1 Hz por padrão) ao trocar de app, bloquear ou girar a tela.
 - **Controle do pedal:** iniciar, pausar, retomar e encerrar. A pausa congela tempo ativo, amostragem e progressão do treino, mantendo conexões e resistência aplicada. Encerrar mantém as conexões até a desconexão manual.
 - **Histórico e análise:** grupos recolhíveis por ano/mês, exclusão individual, gráficos, continuidade, médias/máximos, NP/IF/TSS, melhores potências, zonas, W/kg e comparação histórica.
 - **Energia estimada:** calorias derivadas da potência e equivalências alimentares; não é uma medição individual do metabolismo.

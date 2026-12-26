@@ -6,7 +6,7 @@
 
 **免费、开源、完全本地化的 Android 原生室内骑行码表**
 
-边看剧/刷 B 站边骑台（透明悬浮窗） · 蓝牙 ERG 控阻 · 锁屏后台 1 Hz 录制 · 多轨联动遥测 · 本地隐私 AI 教练
+边看剧/刷 B 站边骑台（透明悬浮窗） · 蓝牙 ERG 控阻 · 锁屏后台 1–4 Hz 录制 · 多轨联动遥测 · 可选 CyclingClaw 课程导入
 
 [![下载安装包](https://img.shields.io/badge/下载-最新%20APK-35D0BA?style=for-the-badge&logo=android&logoColor=white)](https://github.com/JigenDaisuke66/RideLab/releases)
 [![开源协议: MIT](https://img.shields.io/badge/License-MIT-blue?style=for-the-badge)](LICENSE)
@@ -23,7 +23,7 @@
 
 只是想在家踩骑行台稳住 ERG 功率、顺便刷刷 B 站或追剧，却不想每月给骑行软件交高昂会员费？
 
-**RideLab** 使用原生 Kotlin 与 Jetpack Compose 打造，**无需注册账号、无广告、无云端绑定、完全免费开源**。蓝牙连接、1 Hz 后台记录、训练分析与导出备份全部在你的手机本地完成。
+**RideLab** 使用原生 Kotlin 与 Jetpack Compose 打造，**无需注册账号、无广告、无云端绑定、完全免费开源**。蓝牙连接、1–4 Hz 后台记录、训练分析与导出备份全部在你的手机本地完成。
 
 <div align="center">
   <img src="docs/assets/showcase.jpg" alt="RideLab 界面预览" width="100%" />
@@ -36,10 +36,13 @@
 
 - **⚡ 实时功率区间仪表盘** — 实时功率、心率、踏频、计时与最近 5 分钟渐变遥测曲线；设置 FTP 后自动呈现 **7 区间动态渐变辉光与区间进度条**，扫一眼即知训练强度。
 - **🪟 跨应用透明悬浮窗胶囊** — 骑台看剧神器！悬浮在其他 App 上层显示计时、按 FTP 区间着色的功率柱、心率与踏频，支持自由拖动、折叠模式、等比缩放与透明度调节。
-- **🎛️ 安全可控的 ERG、Zwift `.zwo` 课程导入与内置训练** — 支持精确数字输入、±5 W 微调、显式点击应用与按骑行台记忆目标（重连绝不自动下发阻力）；内置结构化课程与 FTP Ramp Test，**支持导入 Zwift `.zwo` 课程文件**（含强度轮廓预览、预计 TSS、目标踏频与定时 `<textevent>` 教练提示）。
-- **🔋 可靠的后台/锁屏录制** — 由前台服务（`RideRecordingService`）独立持有 BLE 连接与约 1 Hz Room 本地持久化，切后台、看视频、锁屏、旋转屏幕均不丢数据；支持暂停/继续且结束录制后保留设备连接。
+- **🗺️ 模拟路段骑行** — 内置 11 条国内外经典爬坡路书（台湾西进武岭、北京妙峰山、折多山、巴朗山、白马雪山、秦岭分水岭、Alpe d’Huez、Mont Ventoux、Stelvio、Tourmalet、Angliru），也可从 CyclingClaw 导入路书，左滑可删除已导入路书，内置路书不可删除；在地图上按虚拟里程显示当前位置；使用与 CyclingClaw 相同的 Leaflet/OpenStreetMap 地图。模拟路段不支持 ERG 控制，开始前可设车重与胎压（胎压决定模拟滚阻）；可选显示按当前位置更新的 Google 街景（需 CyclingClaw 服务器配置 key，默认关闭）；会按路书坡度自动变阻（FTMS/FE-C）；地图瓦片优先经 CyclingClaw 代理，未部署时回退到同一 OpenStreetMap 瓦片源；上传 Strava / intervals.icu 时会把骑行数据与路书 GPS/海拔合并成 TCX；匹配到的 Strava 赛段开始时会提示赛段名称、KOM 位置和当前位置，并在地图上标出 KOM。
+- **🛣️ 平路虚拟里程** — 骑行中按功率实时估算并显示虚拟里程，历史详情可回放；使用 Tarmac SL9 气动公路车参数（体重来自骑行开始时快照）。普通骑行按平路，模拟路段会按路书坡度上坡减速、下坡加速。
+- **🎛️ 安全可控的 ERG、Zwift `.zwo` 课程导入与内置训练** — 支持精确数字输入、±5 W 微调、显式点击应用与按骑行台记忆目标（重连绝不自动下发阻力）；内置结构化课程与 FTP Ramp Test，**支持导入 Zwift `.zwo` 课程文件**（含强度轮廓预览、预计 TSS、目标踏频与定时 `<textevent>` 教练提示），也可直接接收 **CyclingClaw 导出的 `.zwo` 课程**（系统分享/打开，或从文件选择器导入）。
+- **⏱️ 可调采样频率** — 在「设置 → 采样记录」中选择 1–4 Hz 的骑行采样频率（默认 1 Hz）；骑行中修改从下一次采样开始生效。
+- **🔋 可靠的后台/锁屏录制** — 由前台服务（`RideRecordingService`）独立持有 BLE 连接与1–4 Hz Room 本地持久化，切后台、看视频、锁屏、旋转屏幕均不丢数据；支持暂停/继续且结束录制后保留设备连接。
 - **📊 专业级历史战报与多轨联动分析** — 首屏战报展示时长、NP / TSS / IF、热量消耗与食物换算；**多轨叠加遥测图**支持同屏叠加对比功率 + 心率 + 踏频、显示 FTP 基准线并通过手指滑动游标同步读取三项实时数值；内建堆叠功率/踏频区间分布与可双向点选联动的 **PDC 曲线 + 最佳功率/PR 记录**。
-- **🤖 可选本地隐私 AI 教练** — 仅在用户主动点击时运行，使用自带的 API Key（支持 OpenAI、Anthropic、Gemini、DeepSeek、通义千问、Kimi、Ollama、LM Studio 等）以只读 SQLite 权限分析你的历史骑行记录；绝不自动上传，无写入或控阻权限。
+- **☁️ 可选 CyclingClaw 连接** — 登录 CyclingClaw（官方或自建）后同步 FTP 与体重，浏览训练课程，将结构化骑行课程以 `.zwo` 导入本地课程库；已完成的 RideLab 骑行也可以经 CyclingClaw 上传到 Strava 或 intervals.icu。仅用 HTTPS；局域网 HTTP 需显式允许；不保存密码，仅加密保存 token。这是应用唯一的联网入口。
 - **📦 完整数据自主权** — 支持单次 `.csv`、全量 CSV `.zip` 导出，以及包含完整采样与历史 FTP/体重快照的 `.ridelab` 一键备份与合并恢复。
 - **🎨 个性化与多语言** — 5 套主题配色、浅色/深色/跟随系统模式，完整支持简体中文、English、繁體中文、日本語、Español、Português (Brasil)、Français 七种语言。
 
@@ -74,7 +77,7 @@ RideLab 依据设备实际暴露的 GATT 服务与特征判断能力，不以设
 
 | 文件格式 | 用途 | 支持恢复回 RideLab |
 | --- | --- | --- |
-| 单次 `.csv` | 使用 Excel / WPS / Python 查看单次 1 Hz 采样 | 否 |
+| 单次 `.csv` | 使用 Excel / WPS / Python 查看单次记录采样 | 否 |
 | 全量 CSV `.zip` | 导出 `summary.csv` 汇总表与全部单次骑行 CSV | 否 |
 | `.ridelab` 备份包 | 换机迁移、完整历史备份（含采样与历史 FTP/体重快照） | **支持**（智能合并，不覆盖正在进行的骑行） |
 
@@ -104,11 +107,11 @@ cd RideLab
 ```text
 app/src/main/java/com/isaac/ridelab/
 ├── ble/          原生 BLE 扫描、FTMS / FE-C / Cycling Power / 心率适配
-├── service/      RideRecordingService（连接持有、1 Hz 录制、悬浮窗生命周期）
+├── service/      RideRecordingService（连接持有、1–4 Hz 录制、悬浮窗生命周期）
 ├── workout/      内置训练课程与 FTP Ramp Test 控制器
 ├── data/         Room 数据库、Repository 与本地偏好存储
 ├── analytics/    NP/IF/TSS、功率区间、PDC、PR 与能量估算（纯逻辑可单测）
-├── ai/           可选本地只读 AI 教练（SQL 守卫、多模型协议适配）
+├── cyclingclaw/  CyclingClaw API 客户端、地址策略与课程导入
 ├── export/       单次 CSV、全量 ZIP 与 .ridelab 备份恢复
 ├── locale/       七语言切换与持久化策略
 └── ui/           Jetpack Compose 页面、ViewModel、交互式图表、主题与悬浮窗
@@ -118,7 +121,7 @@ app/src/main/java/com/isaac/ridelab/
 
 ## 文档与参与贡献
 
-- 设计与说明文档：[项目概览](docs/PROJECT.md) · [UI 架构](docs/UI_ARCHITECTURE.md) · [AI 分析与隐私边界](docs/AI_ANALYSIS.md) · [设备兼容性指南](docs/TRAINER_COMPATIBILITY.md) · [路线图](docs/ROADMAP.md)
+- 设计与说明文档：[项目概览](docs/PROJECT.md) · [UI 架构](docs/UI_ARCHITECTURE.md) · [CyclingClaw 集成](docs/CYCLINGCLAW_INTEGRATION.md) · [设备兼容性指南](docs/TRAINER_COMPATIBILITY.md) · [路线图](docs/ROADMAP.md)
 - 各阶段验证记录：[docs/verification/](docs/verification/)
 
 非常欢迎通过 [Issues](https://github.com/JigenDaisuke66/RideLab/issues) 提交新骑行台型号的实测反馈、Bug 报告或 Pull Request！反馈硬件问题时请附带手机型号、Android 版本、骑行台型号/固件与 `RideLabGatt` / `RideLabWorkout` / `RideLabOverlay` 相关日志。

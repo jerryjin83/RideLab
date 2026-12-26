@@ -11,8 +11,10 @@ class RideBackupTest {
             durationMillis = 3000, status = StoredRideStatus.COMPLETED, activeSlot = null,
             trainerName = "骑行台", trainerAddress = "AA", heartRateSensorName = "HR",
             heartRateSensorAddress = "BB", lastTargetPowerWatts = 150,
-            analyticsFtpWatts = 130, bodyWeightKg = 72.5),
-        listOf(RideSample(42, 1000, 0, 0, 0.0, null, 150, 10, 20.5, 3.0, "AA", "BB"),
+            analyticsFtpWatts = 130, bodyWeightKg = 72.5, simulatedRouteId = "r1",
+            simulatedRouteName = "武岭", simulationBikeWeightKg = 7.3, simulationTirePressurePsi = 85.0,
+            simulationCdaM2 = 0.31),
+        listOf(RideSample(42, 1000, 0, 0, 0.0, null, 150, 10, 20.5, 3.0, "AA", "BB", 11),
             RideSample(42, 4000, 3000, null, null, 120, null)))
 
     private fun encode(rides: List<BackupRide>): ByteArray =
@@ -26,6 +28,12 @@ class RideBackupTest {
         assertNull(decoded.samples.last().trainerPowerWatts)
         assertEquals(130, decoded.session.analyticsFtpWatts)
         assertEquals(72.5, decoded.session.bodyWeightKg!!, 0.0)
+        assertEquals(11, decoded.samples.first().externalPowerWatts2)
+        assertEquals("r1", decoded.session.simulatedRouteId)
+        assertEquals("武岭", decoded.session.simulatedRouteName)
+        assertEquals(7.3, decoded.session.simulationBikeWeightKg!!, 0.0)
+        assertEquals(85.0, decoded.session.simulationTirePressurePsi!!, 0.0)
+        assertEquals(0.31, decoded.session.simulationCdaM2!!, 0.0)
     }
     @Test fun interruptedAndEmptyHistoryRoundTrip() {
         assertTrue(RideBackup.read(ByteArrayInputStream(encode(emptyList()))).isEmpty())

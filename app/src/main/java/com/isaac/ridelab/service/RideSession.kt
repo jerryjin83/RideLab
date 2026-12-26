@@ -1,13 +1,16 @@
 package com.isaac.ridelab.service
 
 import com.isaac.ridelab.data.model.GattFailure
+import com.isaac.ridelab.data.model.SimulatedRouteRef
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 enum class RidePhase { IDLE, STARTING, ACTIVE, PAUSED, STOPPING, ERROR }
 enum class RideError { START_FAILED, BLUETOOTH_PERMISSION, NOTIFICATIONS_DISABLED, SERVICE_LOST, RECORDING_FAILED }
 data class RideState(val phase: RidePhase = RidePhase.IDLE, val startedAtMs: Long? = null, val error: RideError? = null,
-    val sessionId: Long? = null, val pausedAtMs: Long? = null, val pausedDurationMs: Long = 0) {
+    val sessionId: Long? = null, val pausedAtMs: Long? = null, val pausedDurationMs: Long = 0,
+    val virtualDistanceMeters: Double? = null, val virtualSpeedKph: Double? = null,
+    val simulatedRoute: SimulatedRouteRef? = null) {
     val ongoing get() = phase == RidePhase.ACTIVE || phase == RidePhase.PAUSED
     fun elapsedMs(nowMs: Long): Long = startedAtMs?.let {
         ((pausedAtMs ?: nowMs) - it - pausedDurationMs).coerceAtLeast(0)
@@ -32,6 +35,31 @@ class RideSession(private val disconnectAll: () -> Unit) {
         if (state.value.phase == RidePhase.STARTING) mutableState.value = RideState(RidePhase.ACTIVE, nowMs, sessionId = sessionId)
     }
 
+    /**
+     * Rehydrate a previously ACTIVE ride as active without counting the outage
+     * as riding time. The old elapsed value becomes the starting point.
+     */
+    fun restoreInterrupted(
+        nowMs: Long,
+        sessionId: Long,
+        elapsedMillis: Long,
+        simulatedRoute: SimulatedRouteRef? = null,
+        virtualDistanceMeters: Double? = null,
+        virtualSpeedKph: Double? = null,
+    ): Boolean {
+        if (state.value.phase != RidePhase.STARTING) return false
+        val elapsed = elapsedMillis.coerceAtLeast(0)
+        mutableState.value = RideState(
+            phase = RidePhase.ACTIVE,
+            startedAtMs = nowMs - elapsed,
+            sessionId = sessionId,
+            virtualDistanceMeters = virtualDistanceMeters,
+            virtualSpeedKph = virtualSpeedKph,
+            simulatedRoute = simulatedRoute,
+        )
+        return true
+    }
+
     fun pause(nowMs: Long): Boolean {
         if (state.value.phase != RidePhase.ACTIVE) return false
         mutableState.value = state.value.copy(phase = RidePhase.PAUSED, pausedAtMs = nowMs)
@@ -53,6 +81,21 @@ class RideSession(private val disconnectAll: () -> Unit) {
     }
 
     fun uiHidden() { if (!keepsConnections) disconnectAll() }
+
+    fun setSimulatedRoute(route: SimulatedRouteRef?) {
+        val current = state.value
+        if (current.ongoing) mutableState.value = current.copy(simulatedRoute = route)
+    }
+
+    fun updateVirtualDistance(meters: Double?, speedKph: Double? = null) {
+        val current = state.value
+        if (current.phase == RidePhase.ACTIVE || current.phase == RidePhase.PAUSED) {
+            mutableState.value = current.copy(
+                virtualDistanceMeters = meters,
+                virtualSpeedKph = speedKph
+            )
+        }
+    }
 
     fun end() {
         retainPreview = true

@@ -8,9 +8,14 @@ import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.input.KeyboardType
 import com.isaac.ridelab.analytics.PowerAnalysisCalculator
 import androidx.compose.foundation.rememberScrollState
@@ -26,12 +31,16 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.Speed
 import com.isaac.ridelab.ui.theme.RideColors
+import com.isaac.ridelab.ui.route.SimulatedRideMapPanel
+import com.isaac.ridelab.ui.route.SimulatedRouteFailure
+import com.isaac.ridelab.ui.route.StreetViewUiState
 import com.isaac.ridelab.ui.theme.RideLabCard
 import com.isaac.ridelab.ui.theme.MetricValueText
 import android.view.HapticFeedbackConstants
@@ -47,8 +56,55 @@ import com.isaac.ridelab.ble.fec.*
 import com.isaac.ridelab.data.model.*
 import com.isaac.ridelab.service.*
 import kotlinx.coroutines.delay
+import kotlin.math.roundToInt
 import com.isaac.ridelab.workout.*
 
+
+private const val FLOATING_WINDOW_MIN_SCALE = 0.75f
+private const val FLOATING_WINDOW_MAX_SCALE = 2.5f
+
+/** Remembered position/size of a portrait-only floating panel; values are offsets in px. */
+private class FloatingWindowState {
+    var offset by mutableStateOf(Offset.Zero)
+    var scale by mutableFloatStateOf(1f)
+    var heightPx by mutableFloatStateOf(0f)
+}
+
+private data class FloatingWindowLayout(
+    val scale: Float,
+    val originX: Float,
+    val originY: Float,
+    val minOffsetX: Float,
+    val minOffsetY: Float,
+    val maxOffsetY: Float,
+    val maxScale: Float,
+)
+
+private fun floatingWindowLayout(
+    window: FloatingWindowState,
+    parentWidthPx: Float,
+    parentHeightPx: Float,
+    baseWidthPx: Float,
+    topInsetPx: Float,
+    edgePx: Float,
+    endInsetPx: Float,
+): FloatingWindowLayout {
+    val widthLimit = (parentWidthPx - edgePx - endInsetPx).coerceAtLeast(1f)
+    val heightLimit = (parentHeightPx - edgePx * 2f).coerceAtLeast(1f)
+    val maxScale = minOf(
+        FLOATING_WINDOW_MAX_SCALE,
+        widthLimit / baseWidthPx.coerceAtLeast(1f),
+        if (window.heightPx > 1f) heightLimit / window.heightPx else FLOATING_WINDOW_MAX_SCALE,
+    ).coerceAtLeast(FLOATING_WINDOW_MIN_SCALE)
+    val scale = window.scale.coerceIn(FLOATING_WINDOW_MIN_SCALE, maxScale)
+    val originX = parentWidthPx - endInsetPx - baseWidthPx * scale
+    val originY = topInsetPx
+    val minOffsetX = minOf(0f, edgePx - originX)
+    val minOffsetY = minOf(0f, edgePx - originY)
+    val maxOffsetY = (parentHeightPx - edgePx - window.heightPx * scale - originY)
+        .coerceAtLeast(minOffsetY)
+    return FloatingWindowLayout(scale, originX, originY, minOffsetX, minOffsetY, maxOffsetY, maxScale)
+}
 
 @Composable
 private fun LiveMetric(
@@ -57,14 +113,19 @@ private fun LiveMetric(
     modifier: Modifier = Modifier
 ) {
     val isHr = title == R.string.ui_heart_rate
-    val accent = if (isHr) RideColors.heartRate else RideColors.cadence
+    val isCadence = title == R.string.cadence
+    val accent = when {
+        isHr -> RideColors.heartRate
+        isCadence -> RideColors.cadence
+        else -> RideColors.accent
+    }
     RideLabCard(modifier, contentPadding = PaddingValues(14.dp), accentGlow = accent) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(
                 Modifier.size(26.dp).clip(CircleShape).background(accent.copy(alpha = 0.16f)),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(if (isHr) Icons.Rounded.FavoriteBorder else Icons.Rounded.Speed,
+                Icon(if (isHr) Icons.Rounded.FavoriteBorder else if (isCadence) Icons.Rounded.Speed else Icons.Rounded.Bolt,
                     contentDescription = null, modifier = Modifier.size(15.dp), tint = accent)
             }
             Text(stringResource(title), style = MaterialTheme.typography.labelMedium,
@@ -95,7 +156,15 @@ fun RideScreen(
     rampResult: RampTestResult? = null, ftp: FtpState = FtpState(),
     acceptRamp: () -> Unit = {}, keepRamp: () -> Unit = {}, ftpSettings: () -> Unit = {},
     pauseRide: () -> Unit = {}, resumeRide: () -> Unit = {},
-    liveTrend: com.isaac.ridelab.ui.ride.LiveTrendState = com.isaac.ridelab.ui.ride.LiveTrendState()
+    liveTrend: com.isaac.ridelab.ui.ride.LiveTrendState = com.isaac.ridelab.ui.ride.LiveTrendState(),
+    simulatedRoute: SimulatedRoute? = null,
+    streetViewState: StreetViewUiState = StreetViewUiState(),
+    routeTileLoader: (Int, Int, Int) -> ByteArray? = { _, _, _ -> null },
+    powerMeter1: GattDeviceState = GattDeviceState(),
+    powerMeter2: GattDeviceState = GattDeviceState(),
+    stravaSegments: List<StravaRouteSegment> = emptyList(),
+    stravaSegmentsError: SimulatedRouteFailure? = null,
+    onRetryStravaSegments: () -> Unit = {},
 ) {
     var now by remember {
         mutableLongStateOf(SystemClock.elapsedRealtime())
@@ -111,10 +180,44 @@ fun RideScreen(
     val live = LiveRideData.snapshot(
         trainer,
         hr,
-        now
+        now,
+        powerMeter1,
+        powerMeter2,
     )
 
     val noData = stringResource(R.string.value_placeholder)
+
+    val activeStravaSegment = if (simulatedRoute != null) {
+        StravaRouteSegments.active(stravaSegments, ride.virtualDistanceMeters)
+    } else null
+
+    // Remember when this segment was entered (in riding-clock time) so the
+    // live gap to the KOM is measured from the actual segment start.
+    var trackedSegmentId by rememberSaveable { mutableLongStateOf(-1L) }
+    var trackedSegmentStartAt by rememberSaveable { mutableLongStateOf(0L) }
+    LaunchedEffect(activeStravaSegment?.id) {
+        val segment = activeStravaSegment
+        if (segment == null) {
+            trackedSegmentId = -1L
+            trackedSegmentStartAt = 0L
+        } else if (trackedSegmentId != segment.id) {
+            trackedSegmentId = segment.id
+            trackedSegmentStartAt = now
+        }
+    }
+    val activeSegmentElapsedSeconds = activeStravaSegment
+        ?.takeIf { trackedSegmentId == it.id && trackedSegmentStartAt > 0L }
+        ?.let { (ride.elapsedMs(now) - ride.elapsedMs(trackedSegmentStartAt)).coerceAtLeast(0L) / 1000.0 }
+    val segmentStats = activeStravaSegment?.takeIf { trackedSegmentId == it.id }?.let { segment ->
+        StravaRouteSegments.liveStats(
+            segment = segment,
+            currentDistanceMeters = ride.virtualDistanceMeters ?: 0.0,
+            elapsedInSegmentSeconds = activeSegmentElapsedSeconds,
+            currentSpeedKph = ride.virtualSpeedKph,
+            currentPowerWatts = (live.externalPowerWatts ?: live.externalPowerWatts2 ?: live.trainerPowerWatts)?.toDouble(),
+            bodyWeightKg = ftp.weightKg,
+        )
+    }
 
     val seconds = ride.elapsedMs(now) / 1000
 
@@ -131,37 +234,58 @@ fun RideScreen(
         ready &&
                 (ride.ongoing || trainerReady)
 
-    Scaffold(
-        modifier = modifier.fillMaxSize(),
-        containerColor = MaterialTheme.colorScheme.background,
-        bottomBar = {
-            Surface(color = MaterialTheme.colorScheme.background) {
-                Column {
-                    HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
-                    Column(Modifier.padding(horizontal = 20.dp, vertical = 10.dp)) {
-                        if (ride.ongoing && workout.phase in setOf(WorkoutPhase.ACTIVE, WorkoutPhase.PAUSED))
-                            WorkoutActions(workout, trainer.control.canWorkout, pauseWorkout, resumeWorkout, skipWorkout, endWorkout)
-                        else RideControls(ride, controlsReady && workout.phase != WorkoutPhase.PREPARING, start, end, appSettings,
-                            showElapsed = false, pause = pauseRide, resume = resumeRide)
+    val configuration = androidx.compose.ui.platform.LocalConfiguration.current
+    val hasWorkout = workout.definition != null
+    val splitLayout = (simulatedRoute != null || hasWorkout) &&
+        (configuration.screenWidthDp >= 600 || configuration.screenWidthDp > configuration.screenHeightDp)
+    val dataScroll = rememberScrollState()
+    val sideScroll = rememberScrollState()
+    val mapWindow = remember { FloatingWindowState() }
+    val courseWindow = remember { FloatingWindowState() }
+
+    val dataContent: @Composable ColumnScope.() -> Unit = {
+            Spacer(Modifier.height(4.dp))
+
+            RideHeader(ride, elapsed, trainer.connection.readyForRide())
+            Spacer(Modifier.height(8.dp))
+            if (!splitLayout) {
+                if (activeStravaSegment != null && segmentStats != null) {
+                    StravaSegmentBanner(activeStravaSegment, ride.virtualDistanceMeters ?: 0.0, segmentStats)
+                    Spacer(Modifier.height(10.dp))
+                }
+                if (simulatedRoute != null && stravaSegmentsError != null) {
+                    StravaSegmentsErrorRow(
+                        stravaSegmentsError.detail ?: stringResource(R.string.strava_segments_unavailable),
+                        onRetryStravaSegments,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                }
+            }
+            RidePowerCard(live.trainerPowerWatts, noData, ftp.ftp)
+            val powerMeter1Ready = powerMeter1.connection.readyForRide()
+            val powerMeter2Ready = powerMeter2.connection.readyForRide()
+            if (powerMeter1Ready || powerMeter2Ready) {
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    if (powerMeter1Ready) {
+                        LiveMetric(
+                            title = R.string.role_power_meter_1,
+                            value = live.externalPowerWatts?.let { stringResource(R.string.power_value, it) } ?: noData,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    if (powerMeter2Ready) {
+                        LiveMetric(
+                            title = R.string.role_power_meter_2,
+                            value = live.externalPowerWatts2?.let { stringResource(R.string.power_value, it) } ?: noData,
+                            modifier = Modifier.weight(1f)
+                        )
                     }
                 }
             }
-        }
-    ) { innerPadding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-                .padding(horizontal = 20.dp)
-                .verticalScroll(rememberScrollState()),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-
-            Spacer(Modifier.height(8.dp))
-
-            RideHeader(ride, elapsed, trainer.connection.readyForRide())
-            Spacer(Modifier.height(10.dp))
-            RidePowerCard(live.trainerPowerWatts, noData, ftp.ftp)
             Spacer(Modifier.height(12.dp))
 
             /* ---------- Heart rate + cadence ---------- */
@@ -188,30 +312,243 @@ fun RideScreen(
 
             Spacer(Modifier.height(8.dp))
 
+            RideLabCard(Modifier.fillMaxWidth(), contentPadding = PaddingValues(14.dp), accentGlow = MaterialTheme.colorScheme.primary) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Column(Modifier.weight(1f)) {
+                            Text(stringResource(R.string.virtual_distance_label),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Text(
+                            ride.virtualDistanceMeters?.let { stringResource(R.string.detail_km, it / 1000.0) } ?: noData,
+                            style = MaterialTheme.typography.headlineSmall.copy(fontFeatureSettings = "tnum"),
+                            fontWeight = FontWeight.Bold,
+                            fontFamily = FontFamily.Monospace
+                        )
+                    }
+                    HorizontalDivider(
+                        Modifier.padding(vertical = 8.dp),
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
+                    )
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(stringResource(R.string.speed),
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f))
+                        Text(
+                            ride.virtualSpeedKph?.let { stringResource(R.string.speed_value, it) } ?: noData,
+                            style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
+                            fontWeight = FontWeight.Bold,
+                            fontFamily = FontFamily.Monospace
+                        )
+                    }
+                    if (ride.virtualDistanceMeters == null) {
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            stringResource(
+                                if (ride.ongoing) R.string.virtual_distance_need_weight
+                                else R.string.virtual_distance_start_hint
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (ride.ongoing) MaterialTheme.colorScheme.error
+                            else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+            }
+            Spacer(Modifier.height(8.dp))
+
             com.isaac.ridelab.ui.ride.LiveRideCharts(liveTrend)
             Spacer(Modifier.height(12.dp))
 
-            /* ---------- ERG ---------- */
-            if (workout.definition != null) {
-                WorkoutProgress(workout, ftpSettings)
-                Spacer(Modifier.height(12.dp))
+            /* ---------- ERG (absent entirely in simulated-route mode) ---------- */
+            if (simulatedRoute == null) {
+                if (workout.definition != null && !splitLayout) {
+                    WorkoutProgress(workout, ftpSettings)
+                    Spacer(Modifier.height(12.dp))
+                }
+                if (rampResult != null) {
+                    RampResultPanel(rampResult, ftp, acceptRamp, keepRamp)
+                    Spacer(Modifier.height(12.dp))
+                }
+                if (workout.controlsTrainer || ride.phase == RidePhase.STOPPING) Text(stringResource(
+                    if (ride.phase == RidePhase.STOPPING) R.string.ride_stopping else R.string.workout_controls_target),
+                    style = MaterialTheme.typography.bodyMedium)
+                else ErgControls(
+                    trainer = trainer,
+                    preference = ergTarget,
+                    edit = editTarget,
+                    rememberApplied = rememberApplied,
+                    send = send
+                )
             }
-            if (rampResult != null) {
-                RampResultPanel(rampResult, ftp, acceptRamp, keepRamp)
-                Spacer(Modifier.height(12.dp))
-            }
-            if (workout.controlsTrainer || ride.phase == RidePhase.STOPPING) Text(stringResource(
-                if (ride.phase == RidePhase.STOPPING) R.string.ride_stopping else R.string.workout_controls_target),
-                style = MaterialTheme.typography.bodyMedium)
-            else ErgControls(
-                trainer = trainer,
-                preference = ergTarget,
-                edit = editTarget,
-                rememberApplied = rememberApplied,
-                send = send
-            )
 
             Spacer(Modifier.height(16.dp))
+    }
+
+    val segmentAndMapContent: @Composable ColumnScope.() -> Unit = {
+        Spacer(Modifier.height(4.dp))
+        if (activeStravaSegment != null && segmentStats != null) {
+            StravaSegmentBanner(activeStravaSegment, ride.virtualDistanceMeters ?: 0.0, segmentStats)
+            Spacer(Modifier.height(10.dp))
+        }
+        if (simulatedRoute != null && stravaSegmentsError != null) {
+            StravaSegmentsErrorRow(
+                stravaSegmentsError.detail ?: stringResource(R.string.strava_segments_unavailable),
+                onRetryStravaSegments,
+            )
+            Spacer(Modifier.height(8.dp))
+        }
+        if (simulatedRoute != null) {
+            SimulatedRideMapPanel(
+                simulatedRoute, ride.virtualDistanceMeters, routeTileLoader,
+                modifier = Modifier.fillMaxWidth(),
+                mapHeight = 280.dp,
+                interactive = true,
+                autoResistance = trainer.capabilities.indoorSimulation,
+                streetViewState = streetViewState,
+                komPosition = activeStravaSegment?.let { simulatedRoute.positionAt(it.endDistanceMeters) })
+        } else if (workout.definition != null) {
+            WorkoutProgress(workout, ftpSettings)
+        }
+        Spacer(Modifier.height(12.dp))
+    }
+
+    Scaffold(
+        modifier = modifier.fillMaxSize(),
+        // AppShell already applies the status/navigation bar padding to this screen.
+        // Without consuming it here, Scaffold adds the top inset a second time and
+        // leaves a large empty band below the Ride toolbar.
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
+        containerColor = MaterialTheme.colorScheme.background,
+        bottomBar = {
+            Surface(color = MaterialTheme.colorScheme.background) {
+                Column {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
+                    Column(Modifier.padding(horizontal = 20.dp, vertical = 10.dp)) {
+                        if (ride.ongoing && workout.phase in setOf(WorkoutPhase.ACTIVE, WorkoutPhase.PAUSED))
+                            WorkoutActions(workout, trainer.control.canWorkout, pauseWorkout, resumeWorkout, skipWorkout, endWorkout)
+                        else RideControls(ride, controlsReady && workout.phase != WorkoutPhase.PREPARING, start, end, appSettings,
+                            showElapsed = false, pause = pauseRide, resume = resumeRide)
+                    }
+                }
+            }
+        }
+    ) { innerPadding ->
+        if (splitLayout) {
+            Row(Modifier.fillMaxSize().padding(innerPadding)) {
+                Column(
+                    modifier = Modifier.weight(0.5f).fillMaxHeight()
+                        .padding(start = 20.dp, end = 14.dp).verticalScroll(dataScroll),
+                    verticalArrangement = Arrangement.Top,
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    content = dataContent,
+                )
+                Box(Modifier.width(1.dp).fillMaxHeight()
+                    .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)))
+                Column(
+                    modifier = Modifier.weight(0.5f).fillMaxHeight()
+                        .padding(start = 14.dp, end = 20.dp).verticalScroll(sideScroll),
+                    content = segmentAndMapContent,
+                )
+            }
+        } else {
+            BoxWithConstraints(Modifier.fillMaxSize().padding(innerPadding)) {
+                val density = LocalDensity.current
+                val edgePx = with(density) { 8.dp.toPx() }
+                val endPx = with(density) { 20.dp.toPx() }
+                val overlayWidthPx = with(density) { 250.dp.toPx() }
+                val topInsetPx = with(density) { 116.dp.toPx() }
+                val parentWidthPx = with(density) { maxWidth.toPx() }
+                val parentHeightPx = with(density) { maxHeight.toPx() }
+                val mapLayout = floatingWindowLayout(mapWindow, parentWidthPx, parentHeightPx,
+                    overlayWidthPx, topInsetPx, edgePx, endPx)
+                val courseLayout = floatingWindowLayout(courseWindow, parentWidthPx, parentHeightPx,
+                    overlayWidthPx, topInsetPx, edgePx, endPx)
+                val mapX = mapWindow.offset.x.coerceIn(mapLayout.minOffsetX, 0f)
+                val mapY = mapWindow.offset.y.coerceIn(mapLayout.minOffsetY, mapLayout.maxOffsetY)
+                val courseX = courseWindow.offset.x.coerceIn(courseLayout.minOffsetX, 0f)
+                val courseY = courseWindow.offset.y.coerceIn(courseLayout.minOffsetY, courseLayout.maxOffsetY)
+                LaunchedEffect(mapLayout.scale, mapLayout.maxOffsetY, mapLayout.minOffsetX) {
+                    mapWindow.offset = Offset(mapX, mapY)
+                }
+                LaunchedEffect(courseLayout.scale, courseLayout.maxOffsetY, courseLayout.minOffsetX) {
+                    courseWindow.offset = Offset(courseX, courseY)
+                }
+                val courseTransformHandler = rememberUpdatedState<(Offset, Float) -> Unit>(
+                    { pan, zoom ->
+                        val nextScale = (courseLayout.scale * zoom)
+                            .coerceIn(FLOATING_WINDOW_MIN_SCALE, courseLayout.maxScale)
+                        val panDelta = pan / courseLayout.scale
+                        courseWindow.scale = nextScale
+                        courseWindow.offset = Offset(
+                            (courseWindow.offset.x + panDelta.x).coerceIn(courseLayout.minOffsetX, 0f),
+                            (courseWindow.offset.y + panDelta.y)
+                                .coerceIn(courseLayout.minOffsetY, courseLayout.maxOffsetY),
+                        )
+                    }
+                )
+                Column(
+                    modifier = Modifier.fillMaxSize().padding(horizontal = 20.dp)
+                        .verticalScroll(dataScroll),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    content = dataContent,
+                )
+                if (simulatedRoute != null && ride.ongoing) {
+                    SimulatedRideMapPanel(
+                        simulatedRoute, ride.virtualDistanceMeters, routeTileLoader,
+                        modifier = Modifier
+                            .offset { androidx.compose.ui.unit.IntOffset(
+                                (mapLayout.originX + mapX).roundToInt(),
+                                (mapLayout.originY + mapY).roundToInt()) }
+                            .graphicsLayer {
+                                scaleX = mapLayout.scale
+                                scaleY = mapLayout.scale
+                                transformOrigin = TransformOrigin(0f, 0f)
+                            }
+                            .width(250.dp)
+                            .onSizeChanged { mapWindow.heightPx = it.height.toFloat() },
+                        interactive = true,
+                        autoResistance = trainer.capabilities.indoorSimulation,
+                        streetViewState = streetViewState,
+                        komPosition = activeStravaSegment?.let { simulatedRoute.positionAt(it.endDistanceMeters) },
+                        onTransform = { pan, zoom ->
+                            val nextScale = (mapLayout.scale * zoom)
+                                .coerceIn(FLOATING_WINDOW_MIN_SCALE, mapLayout.maxScale)
+                            val panDelta = pan / mapLayout.scale
+                            mapWindow.scale = nextScale
+                            mapWindow.offset = Offset(
+                                (mapWindow.offset.x + panDelta.x).coerceIn(mapLayout.minOffsetX, 0f),
+                                (mapWindow.offset.y + panDelta.y)
+                                    .coerceIn(mapLayout.minOffsetY, mapLayout.maxOffsetY),
+                            )
+                        })
+                } else if (workout.definition != null && ride.ongoing) {
+                    WorkoutCourseHud(
+                        workout,
+                        modifier = Modifier
+                            .offset { androidx.compose.ui.unit.IntOffset(
+                                (courseLayout.originX + courseX).roundToInt(),
+                                (courseLayout.originY + courseY).roundToInt()) }
+                            .graphicsLayer {
+                                scaleX = courseLayout.scale
+                                scaleY = courseLayout.scale
+                                transformOrigin = TransformOrigin(0f, 0f)
+                            }
+                            .width(250.dp)
+                            .onSizeChanged { courseWindow.heightPx = it.height.toFloat() }
+                            .pointerInput(Unit) {
+                                detectTransformGestures { _, pan, zoom, _ ->
+                                    courseTransformHandler.value(pan, zoom)
+                                }
+                            },
+                        onScale = { factor -> courseTransformHandler.value(Offset.Zero, factor) },
+                    )
+                }
+            }
         }
     }
 }
@@ -220,6 +557,16 @@ private val rideZoneLabels = listOf(
     R.string.zone_1, R.string.zone_2, R.string.zone_3, R.string.zone_4,
     R.string.zone_5, R.string.zone_6, R.string.zone_7
 )
+
+@Composable
+private fun StravaSegmentsErrorRow(message: String, retry: () -> Unit) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(message, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+        TextButton(onClick = retry) { Text(stringResource(R.string.history_retry)) }
+    }
+}
 
 @Composable
 private fun RideHeader(ride: RideState, elapsed: String, trainerConnected: Boolean) {
@@ -235,14 +582,23 @@ private fun RideHeader(ride: RideState, elapsed: String, trainerConnected: Boole
                 RidePhase.ERROR -> R.string.ride_error
                 else -> R.string.ride_idle
             }), ride.phase == RidePhase.ACTIVE, pulse = ride.phase == RidePhase.ACTIVE)
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 Surface(
                     Modifier.size(6.dp), CircleShape,
-                    color = if (trainerConnected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
+                    color = if (trainerConnected) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
                 ) {}
-                Text(stringResource(if (trainerConnected) R.string.ui_connected else R.string.ui_disconnected),
+                // Keep the status row about state, not duplicate live metrics: speed
+                // already has its own card lower on the page. Naming the trainer
+                // makes "未连接" unambiguous instead of looking like ride state.
+                Text(
+                    stringResource(R.string.role_trainer) + " · " +
+                        stringResource(if (trainerConnected) R.string.ui_connected else R.string.ui_disconnected),
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                )
             }
         }
         Text(elapsed, style = MaterialTheme.typography.headlineSmall.copy(fontFeatureSettings = "tnum"),

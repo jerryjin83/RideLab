@@ -55,7 +55,7 @@ class FtmsGattControl(
                 subscribe(FtmsControlProtocol.CONTROL_POINT, indications = true) { cpOk ->
                     if (!cpOk) { controller.failure(ControlIssue.TRANSPORT); finished() }
                     else subscribe(FtmsControlProtocol.STATUS, indications = false) { statusOk ->
-                        if (statusOk) controller.configure(selected.powerRange!!)
+                        if (statusOk) controller.configure(selected.powerRange!!, selected.indoorSimulation)
                         else controller.failure(ControlIssue.TRANSPORT)
                         finished()
                     }
@@ -109,6 +109,8 @@ class FtmsGattControl(
         return dispatched
     }
     fun setTargetPower(watts: Int) = !closed && controller.setTargetPower(watts)
+    fun setSimulation(gradeHundredths: Int, crrRaw: Int, cwRaw: Int) =
+        !closed && controller.setSimulation(gradeHundredths, crrRaw, cwRaw)
     fun onRead(ch: BluetoothGattCharacteristic, status: Int, bytes: ByteArray) {
         if (ch.service === service) queue.complete(Key("read", ch.uuid), status, bytes)
     }

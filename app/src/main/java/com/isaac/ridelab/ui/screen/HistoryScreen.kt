@@ -10,16 +10,19 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.animation.core.tween
 import androidx.compose.ui.platform.LocalView
 import android.view.HapticFeedbackConstants
+import com.isaac.ridelab.service.ResumableRide
 import com.isaac.ridelab.ui.theme.RideLabCard
+import com.isaac.ridelab.ui.theme.RideLabTopBar
+import com.isaac.ridelab.ui.route.SimulatedHistoryRouteMap
 import com.isaac.ridelab.ui.theme.StatusPill
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
@@ -31,6 +34,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -44,6 +48,21 @@ import java.util.Date
 import java.time.Month
 import java.time.ZoneId
 import java.time.format.TextStyle
+
+/** ACTIVE needs the service's recovered state; older ABORTED rows can be reactivated directly. */
+private fun canResumeHistoryEntry(
+    status: StoredRideStatus,
+    sessionId: Long,
+    resumableRide: ResumableRide?,
+    trainerReady: Boolean,
+): Boolean {
+    if (!trainerReady) return false
+    return when (status) {
+        StoredRideStatus.ACTIVE -> resumableRide?.sessionId == sessionId
+        StoredRideStatus.ABORTED -> resumableRide == null
+        else -> false
+    }
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -59,7 +78,16 @@ fun HistoryScreen(
     exporting: Boolean = false,
     onExport: (Long, Long) -> Unit = { _, _ -> },
     backupControls: @Composable () -> Unit = {},
-    onAskAi: ((Long, String) -> Unit)? = null
+    stravaUpload: StravaUploadState = StravaUploadState(),
+    onUploadStrava: (Long) -> Unit = {},
+    onDismissStravaUploadNotice: () -> Unit = {},
+    intervalsUpload: IntervalsUploadState = IntervalsUploadState(),
+    onUploadIntervals: (Long) -> Unit = {},
+    onDismissIntervalsUploadNotice: () -> Unit = {},
+    loadRouteTile: (Int, Int, Int) -> ByteArray? = { _, _, _ -> null },
+    resumableRide: ResumableRide? = null,
+    onResumeInterruptedRide: (Long) -> Unit = {},
+    canResumeRide: Boolean = true,
 ) {
     val view = LocalView.current
     var pendingDelete by rememberSaveable { mutableStateOf<Long?>(null) }
@@ -112,6 +140,13 @@ fun HistoryScreen(
         return String.format(locale, "%02d:%02d:%02d", seconds / 3600, seconds / 60 % 60, seconds % 60)
     }
 
+    stravaUpload.notice?.let { notice ->
+        StravaUploadNoticeDialog(notice, onDismissStravaUploadNotice)
+    }
+    intervalsUpload.notice?.let { notice ->
+        IntervalsUploadNoticeDialog(notice, onDismissIntervalsUploadNotice)
+    }
+
     pendingDelete?.let { id ->
         AlertDialog(
             onDismissRequest = { if (!deleting) pendingDelete = null },
@@ -141,7 +176,7 @@ fun HistoryScreen(
         modifier = modifier.fillMaxSize(),
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            TopAppBar(
+            RideLabTopBar(
                 title = {
                     Text(
                         text = stringResource(if (selectedId == null) R.string.history_title else R.string.history_detail),
@@ -150,7 +185,9 @@ fun HistoryScreen(
                 },
                 actions = {
                     backupControls()
-                    if (selectedId != null && state.rides.any { it.session.id == selectedId }) {
+                    if (selectedId != null && state.rides.any {
+                            it.session.id == selectedId && it.session.status != StoredRideStatus.ACTIVE
+                        }) {
                         TextButton(enabled = !deleting, onClick = { deleteFailed = false; pendingDelete = selectedId }) {
                             Text(stringResource(R.string.history_delete), color = MaterialTheme.colorScheme.error)
                         }
@@ -167,18 +204,15 @@ fun HistoryScreen(
                             )
                         }
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background
-                )
+                }
             )
         }
     ) { innerPadding ->
         Crossfade(targetState = selectedId, animationSpec = tween(180), label = "HistoryContent", modifier = Modifier.padding(innerPadding)) { currentSelectedId ->
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 when {
                     state.loading -> item { LoadingView(R.string.history_loading) }
@@ -195,6 +229,7 @@ fun HistoryScreen(
                             val ride = entry.session
                             val detail = charts.takeIf { it.sessionId == currentSelectedId }
                             val completed = ride.status == StoredRideStatus.COMPLETED
+                            val matchedRouteName = simulatedRouteLabel(ride, state.simulatedRouteNames)
 
                             // 1. 精简战报头卡（结果导向，与下方传感器矩阵零重复）
                             item {
@@ -214,21 +249,27 @@ fun HistoryScreen(
                                                     style = MaterialTheme.typography.labelMedium,
                                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                                 )
-                                            }
-                                            if (onAskAi != null && completed) {
-                                                FilledTonalButton(
-                                                    onClick = { onAskAi(ride.id, date(ride.startTimeEpochMillis)) },
-                                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                                                    modifier = Modifier.heightIn(min = 36.dp)
-                                                ) {
-                                                    Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(15.dp))
-                                                    Spacer(Modifier.width(4.dp))
-                                                    Text(stringResource(R.string.ai_review_ride_action),
-                                                        style = MaterialTheme.typography.labelMedium)
+                                                matchedRouteName?.let { routeName ->
+                                                    Row(
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                                    ) {
+                                                        Icon(
+                                                            Icons.AutoMirrored.Rounded.DirectionsBike,
+                                                            contentDescription = null,
+                                                            modifier = Modifier.size(14.dp),
+                                                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                                        )
+                                                        Text(
+                                                            text = stringResource(R.string.history_simulated_route, routeName),
+                                                            style = MaterialTheme.typography.labelMedium,
+                                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                        )
+                                                    }
                                                 }
                                             }
                                             FilledTonalButton(
-                                                enabled = !exporting && !deleting,
+                                                enabled = ride.status != StoredRideStatus.ACTIVE && !exporting && !deleting,
                                                 onClick = { onExport(ride.id, ride.startTimeEpochMillis) },
                                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                                                 modifier = Modifier.heightIn(min = 36.dp)
@@ -236,6 +277,65 @@ fun HistoryScreen(
                                                 Text(stringResource(if (exporting) R.string.csv_exporting else R.string.csv_export),
                                                     style = MaterialTheme.typography.labelMedium)
                                             }
+                                        }
+
+                                        if (completed) {
+                                            val uploadBusy = stravaUpload.uploadingRideId != null ||
+                                                intervalsUpload.uploadingRideId != null
+                                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                FilledTonalButton(
+                                                    onClick = { onUploadStrava(ride.id) },
+                                                    enabled = !uploadBusy && !deleting && !exporting,
+                                                    modifier = Modifier.fillMaxWidth()
+                                                ) {
+                                                    if (stravaUpload.uploadingRideId == ride.id) {
+                                                        CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                                                        Spacer(Modifier.width(8.dp))
+                                                        Text(stringResource(R.string.strava_uploading),
+                                                            style = MaterialTheme.typography.labelMedium)
+                                                    } else {
+                                                        Image(
+                                                            painterResource(R.drawable.ic_strava),
+                                                            contentDescription = null,
+                                                            modifier = Modifier.size(18.dp),
+                                                        )
+                                                        Spacer(Modifier.width(6.dp))
+                                                        Text(stringResource(R.string.strava_upload),
+                                                            style = MaterialTheme.typography.labelMedium)
+                                                    }
+                                                }
+                                                OutlinedButton(
+                                                    onClick = { onUploadIntervals(ride.id) },
+                                                    enabled = !uploadBusy && !deleting && !exporting,
+                                                    modifier = Modifier.fillMaxWidth()
+                                                ) {
+                                                    if (intervalsUpload.uploadingRideId == ride.id) {
+                                                        CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                                                        Spacer(Modifier.width(8.dp))
+                                                        Text(stringResource(R.string.intervals_uploading),
+                                                            style = MaterialTheme.typography.labelMedium)
+                                                    } else {
+                                                        Text(stringResource(R.string.intervals_upload),
+                                                            style = MaterialTheme.typography.labelMedium)
+                                                    }
+                                                }
+                                            }
+                                        }
+
+                                        if (ride.status != StoredRideStatus.COMPLETED) {
+                                            val canResume = canResumeHistoryEntry(ride.status, ride.id, resumableRide, canResumeRide)
+                                            FilledTonalButton(
+                                                onClick = { onResumeInterruptedRide(ride.id) },
+                                                enabled = canResume && !deleting,
+                                                modifier = Modifier.fillMaxWidth()
+                                            ) { Text(stringResource(R.string.ride_resume)) }
+                                            if (!canResume) Text(
+                                                stringResource(if (ride.status == StoredRideStatus.ABORTED && resumableRide != null)
+                                                    R.string.resume_interrupted_ride_pending
+                                                else R.string.resume_interrupted_ride_need_trainer),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.primary,
+                                            )
                                         }
 
                                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
@@ -296,6 +396,16 @@ fun HistoryScreen(
                                         detail?.insights?.energyEstimate?.let {
                                             DetailFoodStrip(detail.insights)
                                         }
+                                        detail?.insights?.virtualDistanceKm?.let { km ->
+                                            Row(Modifier.fillMaxWidth()) {
+                                                CompactMetricBox(
+                                                    stringResource(R.string.virtual_distance_label),
+                                                    stringResource(R.string.detail_km, km),
+                                                    MaterialTheme.colorScheme.primary,
+                                                    Modifier.weight(1f)
+                                                )
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -308,6 +418,10 @@ fun HistoryScreen(
                                 else -> {
                                     // 2. 多轨联动遥测工作台（可多选叠加 + 共享游标 HUD + 3列传感器对比矩阵）
                                     item { DetailTelemetryPanel(entry, detail) }
+                                    // 2b. 双路功率计数据差（仅存在可配对的外部/内置功率源时显示）
+                                    detail.powerMeterComparison?.let { comparison ->
+                                        item { PowerMeterComparisonPanel(comparison) }
+                                    }
                                     // 3. 训练分布二合一（功率区间 | 踏频分布）
                                     item { DetailDistributionPanel(detail.powerAnalysis, detail.insights) }
                                     // 4. 峰值能力二合一（交互式 PDC 曲线 + 最佳功率/PR 双向联动）
@@ -316,6 +430,16 @@ fun HistoryScreen(
                                     }
                                     // 5. 录制技术信息（默认折叠单行）
                                     item { DetailRecordingInfo(entry, detail.insights) }
+                                    // 6. 模拟路段已骑行部分地图
+                                    detail.simulatedRoute?.let { route ->
+                                        item {
+                                            SimulatedHistoryRouteMap(
+                                                route = route,
+                                                riddenDistanceMeters = detail.insights?.virtualDistanceKm?.times(1000.0),
+                                                loadTile = loadRouteTile,
+                                            )
+                                        }
+                                    }
                                     item { Spacer(Modifier.height(24.dp)) }
                                 }
                             }
@@ -340,6 +464,11 @@ fun HistoryScreen(
                         items(month.rides, key = { "ride-${it.session.id}" }) { entry ->
                             HistoryRideRow(entry, date(entry.session.startTimeEpochMillis),
                                 elapsedStr(entry.session.durationMillis), deleting, Modifier.animateItem(),
+                                simulatedRouteName = simulatedRouteLabel(entry.session, state.simulatedRouteNames),
+                                canResume = canResumeHistoryEntry(entry.session.status, entry.session.id,
+                                    resumableRide, canResumeRide),
+                                resumeBlockedByPending = entry.session.status == StoredRideStatus.ABORTED && resumableRide != null,
+                                onResume = { onResumeInterruptedRide(entry.session.id) },
                                 open = { selectedId = entry.session.id },
                                 delete = { deleteFailed = false; pendingDelete = entry.session.id })
                         }
@@ -354,6 +483,10 @@ fun HistoryScreen(
 @Composable
 private fun HistoryRideRow(entry: com.isaac.ridelab.data.model.RideHistoryEntry,
     date: String, duration: String, deleting: Boolean, modifier: Modifier,
+    simulatedRouteName: String? = null,
+    canResume: Boolean = false,
+    resumeBlockedByPending: Boolean = false,
+    onResume: () -> Unit = {},
     open: () -> Unit, delete: () -> Unit) {
     val completed = entry.session.status == StoredRideStatus.COMPLETED
     val accent = if (completed) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
@@ -365,17 +498,30 @@ private fun HistoryRideRow(entry: com.isaac.ridelab.data.model.RideHistoryEntry,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
             StatusPill(stringResource(if (completed) R.string.history_completed else R.string.history_aborted),
                 active = completed, activeColor = accent)
-            var menu by remember { mutableStateOf(false) }
-            Box {
-                IconButton(enabled = !deleting, onClick = { menu = true }, modifier = Modifier.size(32.dp)) {
-                    Icon(Icons.Rounded.MoreVert, contentDescription = stringResource(R.string.history_more_actions),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+            if (entry.session.status != StoredRideStatus.ACTIVE) {
+                var menu by remember { mutableStateOf(false) }
+                Box {
+                    IconButton(enabled = !deleting, onClick = { menu = true }, modifier = Modifier.size(32.dp)) {
+                        Icon(Icons.Rounded.MoreVert, contentDescription = stringResource(R.string.history_more_actions),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+                    }
+                    DropdownMenu(menu, onDismissRequest = { menu = false }) {
+                        DropdownMenuItem(text = { Text(stringResource(R.string.history_delete),
+                            color = MaterialTheme.colorScheme.error) }, enabled = !deleting,
+                            onClick = { menu = false; delete() })
+                    }
                 }
-                DropdownMenu(menu, onDismissRequest = { menu = false }) {
-                    DropdownMenuItem(text = { Text(stringResource(R.string.history_delete),
-                        color = MaterialTheme.colorScheme.error) }, enabled = !deleting,
-                        onClick = { menu = false; delete() })
-                }
+            }
+        }
+        if (simulatedRouteName != null) {
+            Spacer(Modifier.height(6.dp))
+            Row(verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                Icon(Icons.AutoMirrored.Rounded.DirectionsBike, contentDescription = null,
+                    modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(stringResource(R.string.history_simulated_route, simulatedRouteName),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
         Spacer(Modifier.height(8.dp))
@@ -389,6 +535,20 @@ private fun HistoryRideRow(entry: com.isaac.ridelab.data.model.RideHistoryEntry,
             HistoryListMetric(Icons.Rounded.Favorite, entry.averageHeartRate?.let {
                 stringResource(R.string.history_bpm, it)
             } ?: stringResource(R.string.value_placeholder), Modifier.weight(1f), com.isaac.ridelab.ui.theme.RideColors.heartRate)
+        }
+        if (entry.session.status != StoredRideStatus.COMPLETED) {
+            Spacer(Modifier.height(10.dp))
+            FilledTonalButton(
+                onClick = onResume,
+                enabled = canResume && !deleting,
+                modifier = Modifier.fillMaxWidth()
+            ) { Text(stringResource(R.string.ride_resume)) }
+            if (!canResume) Text(
+                stringResource(if (resumeBlockedByPending) R.string.resume_interrupted_ride_pending
+                else R.string.resume_interrupted_ride_need_trainer),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.primary,
+            )
         }
     }
 }
@@ -498,4 +658,40 @@ private fun ErrorView(textRes: Int, onRetry: () -> Unit, retryTextRes: Int) {
             }
         }
     }
+}
+
+
+@Composable
+private fun StravaUploadNoticeDialog(notice: StravaUploadNotice, onDismiss: () -> Unit) {
+    val text = when (notice) {
+        StravaUploadNotice.Completed -> stringResource(R.string.strava_upload_completed)
+        StravaUploadNotice.Processing -> stringResource(R.string.strava_upload_processing)
+        StravaUploadNotice.LoginRequired -> stringResource(R.string.strava_upload_login_required)
+        is StravaUploadNotice.Failed -> notice.detail
+            ?: stringResource(R.string.strava_upload_failed_detail)
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.strava_upload)) },
+        text = { Text(text) },
+        confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.erg_confirm)) } }
+    )
+}
+
+
+@Composable
+private fun IntervalsUploadNoticeDialog(notice: IntervalsUploadNotice, onDismiss: () -> Unit) {
+    val text = when (notice) {
+        IntervalsUploadNotice.Completed -> stringResource(R.string.intervals_upload_completed)
+        IntervalsUploadNotice.Duplicate -> stringResource(R.string.intervals_upload_duplicate)
+        IntervalsUploadNotice.LoginRequired -> stringResource(R.string.intervals_upload_login_required)
+        is IntervalsUploadNotice.Failed -> notice.detail
+            ?: stringResource(R.string.intervals_upload_failed_detail)
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.intervals_upload)) },
+        text = { Text(text) },
+        confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.erg_confirm)) } }
+    )
 }

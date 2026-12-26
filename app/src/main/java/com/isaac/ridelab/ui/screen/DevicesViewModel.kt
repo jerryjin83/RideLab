@@ -22,14 +22,20 @@ class DevicesViewModel(application: Application) : AndroidViewModel(application)
     private var visible = false
     private val mutableTrainer = MutableStateFlow(GattDeviceState())
     private val mutableHeartRate = MutableStateFlow(HeartRateState())
+    private val mutablePowerMeter1 = MutableStateFlow(GattDeviceState())
+    private val mutablePowerMeter2 = MutableStateFlow(GattDeviceState())
     private val mutableRide = MutableStateFlow(RideState())
+    private val mutableResumableRide = MutableStateFlow<ResumableRide?>(null)
     private val mutableReady = MutableStateFlow(false)
     private val mutableOverlay = MutableStateFlow(com.isaac.ridelab.ui.overlay.RideOverlayState.OFF)
     val overlayState = mutableOverlay.asStateFlow()
     fun setOverlay(enabled: Boolean) { service?.setOverlay(enabled) }
     val trainerState = mutableTrainer.asStateFlow()
     val heartRateState = mutableHeartRate.asStateFlow()
+    val powerMeter1State = mutablePowerMeter1.asStateFlow()
+    val powerMeter2State = mutablePowerMeter2.asStateFlow()
     val rideState = mutableRide.asStateFlow()
+    val resumableRideState = mutableResumableRide.asStateFlow()
     val serviceReady = mutableReady.asStateFlow()
     private val trend = com.isaac.ridelab.ui.ride.LiveRideTrend()
     private val mutableTrend = MutableStateFlow(com.isaac.ridelab.ui.ride.LiveTrendState())
@@ -52,6 +58,8 @@ class DevicesViewModel(application: Application) : AndroidViewModel(application)
     } }
     var pendingConnection: DiscoveredDevice? = null
     var pendingHeartRateConnection: DiscoveredDevice? = null
+    var pendingPowerMeter1Connection: DiscoveredDevice? = null
+    var pendingPowerMeter2Connection: DiscoveredDevice? = null
 
     private val connection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName, binder: IBinder) {
@@ -61,8 +69,11 @@ class DevicesViewModel(application: Application) : AndroidViewModel(application)
             observations = scope.launch {
                 launch { owner.trainerState.collect { mutableTrainer.value = it } }
                 launch { owner.heartRateState.collect { mutableHeartRate.value = it } }
+                launch { owner.powerMeter1State.collect { mutablePowerMeter1.value = it } }
+                launch { owner.powerMeter2State.collect { mutablePowerMeter2.value = it } }
                 launch { owner.overlayState.collect { mutableOverlay.value = it } }
                 launch { owner.rideState.collect { mutableRide.value = it } }
+                launch { owner.resumableRide.collect { mutableResumableRide.value = it } }
                 launch { owner.workoutState.collect { mutableWorkout.value = it } }
             }
             mutableReady.value = true
@@ -73,6 +84,8 @@ class DevicesViewModel(application: Application) : AndroidViewModel(application)
             observations?.cancel(); service = null; mutableReady.value = false
             mutableTrainer.value = GattDeviceState(connection = ConnectionState.FAILED, issue = GattIssue(GattFailure.CONNECTION_LOST))
             mutableHeartRate.value = HeartRateState(connection = ConnectionState.FAILED, issue = GattIssue(GattFailure.CONNECTION_LOST))
+            mutablePowerMeter1.value = GattDeviceState(connection = ConnectionState.FAILED, issue = GattIssue(GattFailure.CONNECTION_LOST))
+            mutablePowerMeter2.value = GattDeviceState(connection = ConnectionState.FAILED, issue = GattIssue(GattFailure.CONNECTION_LOST))
             mutableRide.value = RideState(RidePhase.ERROR, error = RideError.SERVICE_LOST)
             if (mutableWorkout.value.controlsTrainer) mutableWorkout.value = mutableWorkout.value.copy(
                 phase = com.isaac.ridelab.workout.WorkoutPhase.ERROR, issue = com.isaac.ridelab.workout.WorkoutIssue.RIDE_FAILED)
@@ -85,7 +98,10 @@ class DevicesViewModel(application: Application) : AndroidViewModel(application)
                 if (visible) {
                     val now = android.os.SystemClock.elapsedRealtime()
                     mutableTrend.value = trend.update(mutableRide.value, now,
-                        LiveRideData.snapshot(mutableTrainer.value, mutableHeartRate.value, now))
+                        LiveRideData.snapshot(
+                            mutableTrainer.value, mutableHeartRate.value, now,
+                            mutablePowerMeter1.value, mutablePowerMeter2.value,
+                        ))
                 }
                 delay(1000)
             }
@@ -104,10 +120,18 @@ class DevicesViewModel(application: Application) : AndroidViewModel(application)
         scanner.stop(); service?.connectTrainer(device)
     }
     fun connectHeartRate(device: DiscoveredDevice) { scanner.stop(); service?.connectHeartRate(device) }
+    fun connectPowerMeter1(device: DiscoveredDevice) { scanner.stop(); service?.connectPowerMeter1(device) }
+    fun connectPowerMeter2(device: DiscoveredDevice) { scanner.stop(); service?.connectPowerMeter2(device) }
     fun disconnectTrainer() { service?.disconnectTrainer() }
     fun disconnectHeartRate() { service?.disconnectHeartRate() }
+    fun disconnectPowerMeter1() { service?.disconnectPowerMeter1() }
+    fun disconnectPowerMeter2() { service?.disconnectPowerMeter2() }
     fun setTargetPower(watts: Int) { service?.setTargetPower(watts) }
     fun startRide() { scanner.stop(); service?.requestStart() }
+    fun startSimulatedRoute(route: SimulatedRouteRef) { scanner.stop(); service?.requestSimulatedRoute(route) }
+    fun resumeInterruptedRide() { scanner.stop(); service?.requestResumeInterruptedRide() }
+    fun resumeHistoryRide(sessionId: Long) { scanner.stop(); service?.requestResumeHistoryRide(sessionId) }
+    fun discardInterruptedRide() { service?.discardInterruptedRide() }
     fun endRide() { service?.endRide() }
     fun pauseRide() { service?.pauseRide() }
     fun resumeRide() { service?.resumeRide() }

@@ -7,7 +7,7 @@ import org.junit.Test
 
 class FtmsControlSessionTest {
     /** Fake ATT behavior using the same serialized queue and protocol state machine as production. */
-    private class FakeGatt {
+    private class FakeGatt(simulationSupported: Boolean = false) {
         val packets = mutableListOf<ByteArray>()
         var deadline = false
         var dispatchOk = true
@@ -17,11 +17,12 @@ class FtmsControlSessionTest {
             queue.enqueue("cp", { packets.add(packet.copyOf()); dispatchOk }) { status, _ -> session.onWrite(status) }
             dispatchOk
         }, { deadline = true }, { deadline = false }, {})
-        init { session.configure(TrainerErgProfile(50, 1500)) }
+        init { session.configure(TrainerErgProfile(50, 1500), simulationSupported) }
         fun att(status: Int = 0) { queue.complete("cp", status) }
         fun response(op: Int, result: Int = 1) { session.onIndication(byteArrayOf(0x80.toByte(), op.toByte(), result.toByte())) }
         fun acceptControl() { att(); response(0) }
         fun acceptTarget() { att(); response(5) }
+        fun acceptSimulation() { att(); response(0x11) }
     }
     @Test fun explicitRequestIsRequiredAndTransportSuccessIsNotAcceptance() {
         val f = FakeGatt()
@@ -41,6 +42,42 @@ class FtmsControlSessionTest {
         assertEquals(100, f.session.state.acceptedWatts)
         assertFalse(f.deadline)
     }
+    @Test fun simulationUsesTheSameControlHandshakeAndSendsGradeFields() {
+        val f = FakeGatt(simulationSupported = true)
+        assertTrue(f.session.setSimulation(230, 45, 27))
+        assertArrayEquals(byteArrayOf(0), f.packets.single())
+        f.acceptControl()
+        assertEquals(2, f.packets.size)
+        assertArrayEquals(byteArrayOf(0x11, 0, 0, 230.toByte(), 0, 45, 27), f.packets.last())
+        f.att()
+        assertNull(f.session.state.acceptedGradeHundredths)
+        f.response(0x11)
+        assertEquals(ControlStatus.ACCEPTED, f.session.state.status)
+        assertEquals(230, f.session.state.acceptedGradeHundredths)
+        assertTrue(f.session.state.simulationActive)
+    }
+
+    @Test fun simulationSupportsNegativeGradeAndSwitchesBackToErg() {
+        assertArrayEquals(byteArrayOf(0x11, 0, 0, 0xA2.toByte(), 0xFE.toByte(), 45, 27),
+            FtmsControlProtocol.simulation(-350, 45, 27))
+        val f = FakeGatt(simulationSupported = true)
+        assertTrue(f.session.setSimulation(-350, 45, 27))
+        f.acceptControl(); f.acceptSimulation()
+        assertEquals(-350, f.session.state.acceptedGradeHundredths)
+        assertTrue(f.session.setTargetPower(100))
+        f.att(); f.response(5)
+        assertEquals(100, f.session.state.acceptedWatts)
+        assertFalse(f.session.state.simulationActive)
+        assertNull(f.session.state.acceptedGradeHundredths)
+    }
+
+    @Test fun trainerWithoutIndoorSimulationRejectsSimulationWithoutWriting() {
+        val f = FakeGatt()
+        assertFalse(f.session.setSimulation(230, 45, 27))
+        assertTrue(f.packets.isEmpty())
+        assertEquals(ControlIssue.UNSUPPORTED, f.session.state.issue)
+    }
+
     @Test fun signed16EncodingIsLittleEndianAndSeparateFromOperatingLimits() {
         assertArrayEquals(byteArrayOf(5, 0xd0.toByte(), 7), FtmsControlProtocol.targetPower(2000))
         assertArrayEquals(byteArrayOf(5, -1, 0x7f), FtmsControlProtocol.targetPower(32767))
