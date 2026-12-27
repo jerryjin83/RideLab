@@ -1,5 +1,10 @@
 # Foreground ride service verification
 
+> ColorOS 16/17 note (2026-12): a running `connectedDevice` FGS plus partial WakeLock
+> does not stop `OplusHansManager` from freezing the UID several seconds after it leaves
+> the foreground. This was observed as missing ride samples. Battery-optimization
+> exemption is required; see `docs/BACKGROUND_RECORDING.md` for the fix and device evidence.
+
 Lifecycle update: the original End/disconnect expectations below are superseded
 by RIDE_PAUSE_VERIFICATION.md. PAUSED retains BLE/foreground mode. End finishes
 recording and retains connections with a device notification until manually disconnected.

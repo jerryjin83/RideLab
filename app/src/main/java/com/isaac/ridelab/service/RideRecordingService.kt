@@ -13,6 +13,7 @@ import android.content.pm.ServiceInfo
 import android.os.*
 import android.util.Log
 import androidx.core.app.NotificationCompat
+import androidx.core.graphics.drawable.IconCompat
 import androidx.core.content.ContextCompat
 import com.isaac.ridelab.MainActivity
 import com.isaac.ridelab.RideLabApplication
@@ -34,6 +35,7 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import com.isaac.ridelab.workout.*
+import com.isaac.ridelab.widget.RideWidgetUpdater
 import com.isaac.ridelab.ble.fec.ThinkRiderX2MaxProfile
 import com.isaac.ridelab.ble.control.ControlOwner
 import com.isaac.ridelab.ble.control.ControlStatus
@@ -106,6 +108,8 @@ class RideRecordingService : Service() {
     private var simulationCrr: Double = VirtualDistanceCalculator.CRR
     private var simulationCdaM2: Double = VirtualDistanceCalculator.CDA_M2
     private val samplingSettings by lazy { (application as RideLabApplication).samplingSettings }
+    private var livePromotionWarned = false
+    private var lastLiveNotificationAtMs = 0L
 
     fun setOverlay(enabled: Boolean) {
         overlayJob?.cancel(); overlayJob = null
@@ -721,6 +725,9 @@ class RideRecordingService : Service() {
 
     private fun stopRideWork() {
         releaseWakeLock()
+        RideWidgetUpdater.publish(applicationContext, rideState.value,
+            liveSnapshot(SystemClock.elapsedRealtime()), workoutState.value,
+            activeSimulatedRoute, force = true)
         trainerRetry?.cancel(); hrRetry?.cancel(); powerMeter1Retry?.cancel(); powerMeter2Retry?.cancel()
         if (rideState.value.phase == RidePhase.IDLE && (trainer.state.value.isActive || heartRate.state.value.isActive ||
                 powerMeter1.state.value.isActive || powerMeter2.state.value.isActive)) {
@@ -748,6 +755,10 @@ class RideRecordingService : Service() {
     private fun updateNotification() {
         getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID,
             notification())
+        RideWidgetUpdater.publish(applicationContext, rideState.value,
+            liveSnapshot(SystemClock.elapsedRealtime()), workoutState.value,
+            activeSimulatedRoute, force = true)
+        lastLiveNotificationAtMs = SystemClock.elapsedRealtime()
     }
 
     private fun liveSnapshot(nowMs: Long) = LiveRideData.snapshot(
@@ -807,6 +818,11 @@ class RideRecordingService : Service() {
                                 tracker.addSample(elapsed, snapshot.trainerPowerWatts)
                                 session.updateVirtualDistance(tracker.distanceMeters, tracker.lastSpeedKph)
                                 maybeUpdateSimulationGrade(tracker.distanceMeters)
+                            }
+                            if (saved && now - lastLiveNotificationAtMs >= 1_000L) {
+                                // The chronometer ticks on its own, but live power,
+                                // speed and route progress need a quiet 1 Hz update.
+                                updateNotification()
                             }
                         }
                     }
@@ -920,26 +936,76 @@ class RideRecordingService : Service() {
 
     private fun notification(): Notification {
         val localized = AppLocale.activityContext(this)
+        val state = rideState.value
+        val now = SystemClock.elapsedRealtime()
+        val snapshot = liveSnapshot(now)
+        val active = state.phase == RidePhase.ACTIVE
+        val ongoing = state.ongoing
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val end = PendingIntent.getService(this, 1, Intent(this, RideRecordingService::class.java).setAction(END),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-        return NotificationCompat.Builder(localized, CHANNEL)
+        val title = localized.getString(when (state.phase) {
+            RidePhase.PAUSED -> R.string.ride_paused
+            RidePhase.IDLE -> R.string.ride_devices_retained
+            else -> R.string.ride_active
+        })
+        val contentText = if (ongoing) liveNotificationText(localized, state, snapshot)
+        else localized.getString(if (state.phase == RidePhase.IDLE)
+            R.string.ride_devices_retained_hint else R.string.ride_notification_text)
+        val builder = NotificationCompat.Builder(localized, CHANNEL)
             .setSmallIcon(R.drawable.ic_ride_notification)
-            .setContentTitle(localized.getString(when (rideState.value.phase) {
-                RidePhase.PAUSED -> R.string.ride_paused
-                RidePhase.IDLE -> R.string.ride_devices_retained
-                else -> R.string.ride_active
-            }))
-            .setContentText(localized.getString(if (rideState.value.phase == RidePhase.IDLE)
-                R.string.ride_devices_retained_hint else R.string.ride_notification_text))
-            .setWhen(System.currentTimeMillis() - rideState.value.elapsedMs(SystemClock.elapsedRealtime()))
-            .setUsesChronometer(rideState.value.phase in setOf(RidePhase.STARTING, RidePhase.ACTIVE))
-            .setShowWhen(rideState.value.phase == RidePhase.ACTIVE)
+            .setColor(0xFF35D0BA.toInt())
+            .setContentTitle(title)
+            .setContentText(contentText)
+            .setWhen(System.currentTimeMillis() - state.elapsedMs(now))
+            .setUsesChronometer(state.phase in setOf(RidePhase.STARTING, RidePhase.ACTIVE))
+            .setShowWhen(state.phase == RidePhase.ACTIVE)
             .setOngoing(true).setOnlyAlertOnce(true)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setContentIntent(open)
             // Workout cancellation must pass through the UI confirmation, not a notification tap.
             .addAction(0, localized.getString(if (workoutState.value.controlsTrainer || retainingConnections) R.string.workout_open else R.string.ride_end),
-                if (workoutState.value.controlsTrainer || retainingConnections) open else end).build()
+                if (workoutState.value.controlsTrainer || retainingConnections) open else end)
+        if (Build.VERSION.SDK_INT >= 36 && ongoing) {
+            val chip = when (state.phase) {
+                RidePhase.PAUSED -> localized.getString(R.string.ride_paused_chip)
+                else -> snapshot.trainerPowerWatts?.takeIf { it >= 0 }?.let {
+                    localized.getString(R.string.ride_live_chip_power, it)
+                } ?: localized.getString(R.string.ride_active)
+            }
+            val style = NotificationCompat.ProgressStyle()
+                .addProgressSegment(NotificationCompat.ProgressStyle.Segment(100).setColor(0xFF35D0BA.toInt()))
+                .setStyledByProgress(true)
+                .setProgressTrackerIcon(IconCompat.createWithResource(localized, R.drawable.ic_ride_notification))
+            val total = state.simulatedRoute?.totalDistanceMeters?.takeIf { it > 0.0 }
+            val distance = state.virtualDistanceMeters
+            if (total != null && distance != null) {
+                style.setProgress(((distance / total) * 100.0).roundToInt().coerceIn(0, 100))
+            } else {
+                style.setProgressIndeterminate(active)
+            }
+            builder.setStyle(style)
+                .setRequestPromotedOngoing(true)
+                .setShortCriticalText(chip)
+            val manager = getSystemService(NotificationManager::class.java)
+            if (!manager.canPostPromotedNotifications() && !livePromotionWarned) {
+                livePromotionWarned = true
+                Log.w(TAG, "Live Updates / Fluid Cloud promotion not allowed in system settings")
+            }
+        }
+        return builder.build()
+    }
+
+    /** Compact live metrics for the notification shade and OPPO Fluid Cloud. */
+    private fun liveNotificationText(localized: android.content.Context, state: RideState,
+                                     snapshot: LiveRideData): String {
+        val parts = ArrayList<String>(3)
+        snapshot.trainerPowerWatts?.takeIf { it >= 0 }?.let {
+            parts.add(localized.getString(R.string.ride_live_power, it))
+        }
+        state.virtualSpeedKph?.let { parts.add(localized.getString(R.string.ride_live_speed, it)) }
+        state.virtualDistanceMeters?.let { parts.add(localized.getString(R.string.ride_live_distance, it / 1000.0)) }
+        return if (parts.isEmpty()) localized.getString(R.string.ride_live_waiting) else parts.joinToString(" · ")
     }
 
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
@@ -964,6 +1030,9 @@ class RideRecordingService : Service() {
         // Preserve any ACTIVE session so it can be explicitly resumed on the next
         // service creation. Explicit End/failed completion has already finalized it.
         session.end()
+        RideWidgetUpdater.publish(applicationContext, rideState.value,
+            liveSnapshot(SystemClock.elapsedRealtime()), workoutState.value,
+            activeSimulatedRoute, force = true)
         trainer.close(); heartRate.close(); powerMeter1.close(); powerMeter2.close()
         releaseWakeLock()
         super.onDestroy()

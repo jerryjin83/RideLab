@@ -23,6 +23,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Path
@@ -39,7 +40,9 @@ import com.isaac.ridelab.locale.AppLocale
 
 import com.isaac.ridelab.ui.settings.*
 import com.isaac.ridelab.ui.route.*
+import com.isaac.ridelab.ui.shared.BackgroundRecordingProtection
 import com.isaac.ridelab.ui.shared.OverlayControl
+import com.isaac.ridelab.ui.shared.rememberBatteryOptimizationExemption
 import com.isaac.ridelab.ui.ride.*
 
 internal enum class Destination(val title: Int) { HOME(R.string.ui_home), RIDE(R.string.ui_ride), HISTORY(R.string.history_title), CYCLINGCLAW(R.string.cyclingclaw_title), SETTINGS(R.string.ftp_settings) }
@@ -94,6 +97,33 @@ fun AppShell(devices: DevicesViewModel, history: HistoryViewModel, ftp: FtpViewM
             ride.phase != com.isaac.ridelab.service.RidePhase.PAUSED) {
             routeModel.clearStreetView()
         }
+    }
+    val backgroundContext = LocalContext.current
+    val batteryOptimizationExempt = rememberBatteryOptimizationExemption()
+    var showBackgroundPrompt by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(ride.phase, batteryOptimizationExempt) {
+        if (ride.phase == com.isaac.ridelab.service.RidePhase.ACTIVE &&
+            BackgroundRecordingProtection.isOplusDevice() && !batteryOptimizationExempt) {
+            showBackgroundPrompt = true
+        }
+    }
+    if (showBackgroundPrompt) {
+        AlertDialog(
+            onDismissRequest = { showBackgroundPrompt = false },
+            title = { Text(stringResource(R.string.background_recording_prompt_title)) },
+            text = { Text(stringResource(R.string.background_recording_prompt_text)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    showBackgroundPrompt = false
+                    BackgroundRecordingProtection.requestExemption(backgroundContext)
+                }) { Text(stringResource(R.string.background_recording_action)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showBackgroundPrompt = false }) {
+                    Text(stringResource(R.string.background_recording_later))
+                }
+            },
+        )
     }
     val view = LocalView.current
     DisposableEffect(view, ride.phase) {

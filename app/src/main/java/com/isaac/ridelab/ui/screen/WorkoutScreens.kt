@@ -293,8 +293,6 @@ internal fun WorkoutLibraryScreen(ftp: FtpState, trainerReady: Boolean, close: (
     }
 }
 
-private data class ProfileBlock(val weight: Float, val startIntensity: Float, val endIntensity: Float)
-
 /**
  * Intensity profile silhouette bar for both built-in and imported `.zwo` workouts.
  * Supports trapezoid slopes for Ramp/Warmup/Cooldown steps and optional live progress cursor.
@@ -306,26 +304,7 @@ internal fun WorkoutProfileBar(
     activeStepIndex: Int? = null,
     activeStepFraction: Float = 0f
 ) {
-    val blocks = remember(definition) {
-        val base = definition.steps.map { step ->
-            val (s, e) = when (val t = step.target) {
-                is WorkoutTarget.FtpPercent -> t.fraction to t.fraction
-                is WorkoutTarget.Ramp -> t.startFraction to t.endFraction
-                is WorkoutTarget.AbsolutePower -> {
-                    val v = (t.watts / 220.0).coerceIn(0.35, 1.15)
-                    v to v
-                }
-                WorkoutTarget.FreeRide -> 0.55 to 0.55
-            }
-            ProfileBlock(step.durationSeconds.toFloat(), s.toFloat(), e.toFloat())
-        }.toMutableList()
-        if (definition.rampTest) {
-            listOf(0.75f, 0.90f, 1.05f, 1.20f, 1.35f).forEach { level ->
-                base.add(ProfileBlock(90f, level, level))
-            }
-        }
-        base
-    }
+    val blocks = remember(definition) { workoutProfileBlocks(definition) }
     val totalWeight = remember(blocks) { blocks.sumOf { it.weight.toDouble() }.toFloat().coerceAtLeast(1f) }
     val maxIntensity = remember(blocks) {
         maxOf(1.1f, blocks.maxOfOrNull { maxOf(it.startIntensity, it.endIntensity) } ?: 1.1f)

@@ -13,6 +13,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.isaac.ridelab.R
 import com.isaac.ridelab.locale.AppLocale
@@ -20,7 +21,9 @@ import com.isaac.ridelab.locale.AppLanguage
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.ui.semantics.Role
 import com.isaac.ridelab.ui.screen.*
+import com.isaac.ridelab.ui.shared.BackgroundRecordingProtection
 import com.isaac.ridelab.ui.shared.OverlayControl
+import com.isaac.ridelab.ui.shared.rememberBatteryOptimizationExemption
 import com.isaac.ridelab.data.model.ThemeMode
 import com.isaac.ridelab.data.model.ThemePalette
 import com.isaac.ridelab.data.model.SamplingRate
@@ -73,6 +76,10 @@ internal fun SettingsDestination(ui: SettingsUiState, actions: SettingsActions, 
     if (editWeight) WeightDialog(state, { value -> saveWeight(value) { editWeight = false } }, { editWeight = false })
     var edit by rememberSaveable { mutableStateOf(false) }
     if (edit) SettingsScreen(state, { save(it) { edit = false } }, { edit = false })
+
+    val batteryContext = LocalContext.current
+    val batteryExemption = rememberBatteryOptimizationExemption()
+    val oplusDevice = BackgroundRecordingProtection.isOplusDevice()
 
     val themeName = stringResource(when (ui.appearance.theme) {
         ThemePalette.MINT -> R.string.theme_mint
@@ -133,6 +140,27 @@ internal fun SettingsDestination(ui: SettingsUiState, actions: SettingsActions, 
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+                }
+            }
+            if (oplusDevice) {
+                item {
+                    SettingsSection(R.string.background_recording_section, padded = false) {
+                        SettingRow(
+                            stringResource(R.string.background_recording_row),
+                            stringResource(if (batteryExemption) R.string.background_recording_allowed
+                            else R.string.background_recording_denied),
+                        ) {
+                            if (!batteryExemption) {
+                                BackgroundRecordingProtection.requestExemption(batteryContext)
+                            }
+                        }
+                        if (!batteryExemption) {
+                            Text(stringResource(R.string.background_recording_hint),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+                        }
+                    }
                 }
             }
             item {

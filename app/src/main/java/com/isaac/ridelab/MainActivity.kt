@@ -26,6 +26,7 @@ import com.isaac.ridelab.data.model.DiscoveredDevice
 import com.isaac.ridelab.locale.AppLocale
 import com.isaac.ridelab.ui.screen.DevicesViewModel
 import com.isaac.ridelab.ui.theme.RideLabTheme
+import com.isaac.ridelab.widget.RideWidgetUpdater
 
 class MainActivity : ComponentActivity() {
     override fun attachBaseContext(newBase: Context) {
@@ -86,6 +87,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        RideWidgetUpdater.updateAll(applicationContext)
         handledWorkoutImportUri = savedInstanceState?.getString("handled_workout_import_uri")
         devices = ViewModelProvider(this)[DevicesViewModel::class.java]
         notificationStartPending = savedInstanceState?.getBoolean("notification_start_pending") ?: false
