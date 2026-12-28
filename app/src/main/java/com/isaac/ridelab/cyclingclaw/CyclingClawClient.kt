@@ -4,6 +4,8 @@ import com.isaac.ridelab.data.model.SimulatedRoute
 import com.isaac.ridelab.data.model.SimulatedRouteGeometry
 import com.isaac.ridelab.data.model.SimulatedRoutePoint
 import com.isaac.ridelab.data.model.SimulatedRouteSummary
+import com.isaac.ridelab.data.model.SmartErgAction
+import com.isaac.ridelab.data.model.SmartErgIntentState
 import com.isaac.ridelab.data.model.StravaSegmentQueryBox
 import com.isaac.ridelab.data.model.StravaSegmentCandidate
 import com.isaac.ridelab.data.model.StravaSegmentLeaderboard
@@ -102,7 +104,8 @@ class CyclingClawClient(
                                 type = item.optString("type"),
                                 durationMinutes = if (item.isNull("duration_min")) null else item.optInt("duration_min"),
                                 tss = if (item.isNull("tss")) null else item.optInt("tss"),
-                                distanceMeters = if (item.isNull("distance_m")) null else item.optDouble("distance_m")
+                                distanceMeters = if (item.isNull("distance_m")) null else item.optDouble("distance_m"),
+                                completed = item.optBoolean("completed", false),
                             )
                         )
                     }
@@ -110,7 +113,7 @@ class CyclingClawClient(
                 // LazyColumn keys must be unique; never trust server ids to be unique.
                 // The server returns ascending order for the calendar; RideLab shows newest first.
                 CyclingClawResult.Success(
-                    courses.filter { it.isCycling }
+                    courses.filter { it.isIndoorTrainerCourse }
                         .distinctBy { it.id }
                         .sortedWith(
                             compareByDescending<CyclingClawCourse> { it.date }
@@ -121,6 +124,121 @@ class CyclingClawClient(
                 CyclingClawResult.Failure(CyclingClawError.RESPONSE)
             }
         }
+    }
+
+    /**
+     * One-shot free-ride smart-ERG advice. This does NOT use the chat endpoint.
+     * The phone supplies only the latest 60 s aggregates and revalidates any
+     * step locally; no GPS, raw 1 Hz history or chat text is included.
+     */
+    suspend fun suggestSmartErgAdjustment(
+        serverUrl: String,
+        token: String,
+        allowLocalHttp: Boolean,
+        request: CyclingClawSmartErgRequest,
+        locale: String,
+    ): CyclingClawResult<CyclingClawSmartErgAdvice> {
+        CyclingClawEndpointPolicy.baseProblem(serverUrl, allowLocalHttp)?.let {
+            return CyclingClawResult.Failure(it)
+        }
+        if (request.buckets.size != 12 || request.buckets.any { it.startSeconds !in 0..60 }) {
+            return CyclingClawResult.Failure(CyclingClawError.RESPONSE)
+        }
+        val body = buildSmartErgRequestJson(request)
+        val response = send(
+            method = "POST",
+            url = CyclingClawEndpointPolicy.apiUrl(serverUrl, "/me/smart-erg/adjust"),
+            token = token,
+            jsonBody = body.toString(),
+            allowLocalHttp = allowLocalHttp,
+            maxBytes = 64 * 1024,
+            extraHeaders = mapOf("X-Locale" to locale.take(32)),
+        )
+        response.failureOrNull()?.let { return it }
+        return withContext(Dispatchers.Default) {
+            try {
+                val json = JSONObject(response.bodyText())
+                val action = when (json.optString("action")) {
+                    "raise" -> SmartErgAction.RAISE
+                    "lower" -> SmartErgAction.LOWER
+                    "hold" -> SmartErgAction.HOLD
+                    else -> return@withContext CyclingClawResult.Failure(CyclingClawError.RESPONSE)
+                }
+                val state = SmartErgIntentState.fromNetwork(json.optString("intent_state"))
+                    ?: return@withContext CyclingClawResult.Failure(CyclingClawError.RESPONSE)
+                val confidence = json.optDouble("confidence", Double.NaN)
+                val target = json.optInt("target_w", Int.MIN_VALUE)
+                val window = json.optInt("window_index", Int.MIN_VALUE)
+                val id = json.optString("decision_id").trim()
+                val reason = json.optString("reason").trim()
+                if (!confidence.isFinite() || confidence !in 0.0..1.0 || target == Int.MIN_VALUE ||
+                    window == Int.MIN_VALUE || id.isBlank() || reason.isBlank() || reason.length > 300) {
+                    return@withContext CyclingClawResult.Failure(CyclingClawError.RESPONSE)
+                }
+                CyclingClawResult.Success(
+                    CyclingClawSmartErgAdvice(id, window, action, target, state, confidence, reason)
+                )
+            } catch (_: Exception) {
+                CyclingClawResult.Failure(CyclingClawError.RESPONSE)
+            }
+        }
+    }
+
+    private fun buildSmartErgRequestJson(request: CyclingClawSmartErgRequest): JSONObject {
+        fun nullable(value: Double?): Any = value ?: JSONObject.NULL
+        val power = JSONObject()
+            .put("trainer_avg_w", request.trainerAvgWatts)
+            .put("trainer_std_w", request.trainerStdWatts)
+            .put("external1_avg_w", nullable(request.external1AvgWatts))
+            .put("external2_avg_w", nullable(request.external2AvgWatts))
+        val cadence = JSONObject()
+            .put("avg_rpm", request.cadenceAvgRpm)
+            .put("min_rpm", request.cadenceMinRpm)
+            .put("zero_seconds", request.cadenceZeroSeconds)
+        val heart = JSONObject()
+            .put("avg_bpm", request.heartRateAvgBpm)
+            .put("max_bpm", request.heartRateMaxBpm)
+            .put("start_bpm", request.heartRateStartBpm)
+            .put("end_bpm", request.heartRateEndBpm)
+        val buckets = JSONArray()
+        for (bucket in request.buckets) {
+            buckets.put(JSONObject()
+                .put("start_s", bucket.startSeconds)
+                .put("power_w", nullable(bucket.powerWatts))
+                .put("cadence_rpm", nullable(bucket.cadenceRpm))
+                .put("heart_rate_bpm", nullable(bucket.heartRateBpm)))
+        }
+        val previous = JSONArray()
+        for (entry in request.previous) {
+            previous.put(JSONObject()
+                .put("window_index", entry.windowIndex)
+                .put("action", when (entry.action) {
+                    SmartErgAction.RAISE -> "raise"
+                    SmartErgAction.LOWER -> "lower"
+                    SmartErgAction.HOLD -> "hold"
+                })
+                .put("target_w", entry.targetWatts)
+                .put("avg_power_w", entry.avgPowerWatts)
+                .put("avg_hr_bpm", entry.avgHeartRateBpm))
+        }
+        return JSONObject()
+            .put("version", 1)
+            .put("ride_id", request.rideId)
+            .put("window_index", request.windowIndex)
+            .put("window_start_elapsed_s", request.windowStartElapsedSeconds)
+            .put("intent", request.intent.networkValue)
+            .put("ftp_w", request.ftpWatts)
+            .put("max_hr_bpm", request.maxHeartRateBpm?.let { it } ?: JSONObject.NULL)
+            .put("current_target_w", request.currentTargetWatts)
+            .put("limits", JSONObject()
+                .put("min_w", request.minTargetWatts)
+                .put("max_w", request.maxTargetWatts)
+                .put("max_step_w", request.maxStepWatts))
+            .put("power", power)
+            .put("cadence", cadence)
+            .put("heart_rate", heart)
+            .put("buckets", buckets)
+            .put("previous", previous)
     }
 
     /**
@@ -266,7 +384,8 @@ class CyclingClawClient(
                 CyclingClawResult.Success(
                     CyclingClawProfile(
                         ftp = if (json.isNull("ftp")) null else json.optInt("ftp"),
-                        weightKg = if (json.isNull("weight_kg")) null else json.optDouble("weight_kg")
+                        weightKg = if (json.isNull("weight_kg")) null else json.optDouble("weight_kg"),
+                        maxHeartRate = json.optIntOrNull("max_heart_rate")?.takeIf { it in 80..230 }
                     )
                 )
             } catch (_: Exception) {
@@ -473,7 +592,9 @@ class CyclingClawClient(
         tcx: ByteArray,
         fileName: String,
         name: String,
-        externalId: String
+        externalId: String,
+        virtualRide: Boolean = true,
+        description: String = "",
     ): CyclingClawResult<CyclingClawStravaUpload> {
         CyclingClawEndpointPolicy.baseProblem(serverUrl, allowLocalHttp)?.let {
             return CyclingClawResult.Failure(it)
@@ -482,9 +603,17 @@ class CyclingClawClient(
             return CyclingClawResult.Failure(CyclingClawError.TOO_LARGE)
         }
         val boundary = "----RideLab${UUID.randomUUID().toString().replace("-", "")}"
+        val fields = mutableListOf(
+            "name" to name,
+            "external_id" to externalId,
+            // TCX can only express generic Ride. The user's pre-upload choice
+            // selects VirtualRide or lets the server forward a regular Ride.
+            "sport_type" to if (virtualRide) "VirtualRide" else "Ride",
+        )
+        if (description.isNotBlank()) fields += "description" to description
         val body = buildMultipartBody(
             boundary = boundary,
-            fields = listOf("name" to name, "external_id" to externalId),
+            fields = fields,
             fileName = fileName,
             fileBytes = tcx
         )
@@ -574,6 +703,46 @@ class CyclingClawClient(
         }
     }
 
+    /** Delete one calendar event after explicit user confirmation. */
+    suspend fun deleteTrainingEvent(
+        serverUrl: String,
+        token: String,
+        eventId: String,
+        allowLocalHttp: Boolean
+    ): CyclingClawResult<Unit> {
+        if (!EVENT_ID.matches(eventId)) return CyclingClawResult.Failure(CyclingClawError.RESPONSE)
+        val response = send(
+            method = "DELETE",
+            url = CyclingClawEndpointPolicy.apiUrl(serverUrl, "/me/training-events/$eventId"),
+            token = token,
+            jsonBody = null,
+            allowLocalHttp = allowLocalHttp,
+            maxBytes = 64 * 1024
+        )
+        response.failureOrNull()?.let { return it }
+        return CyclingClawResult.Success(Unit)
+    }
+
+    /** Mark a scheduled course complete after its linked ride session completed. */
+    suspend fun markTrainingEventCompleted(
+        serverUrl: String,
+        token: String,
+        eventId: String,
+        allowLocalHttp: Boolean
+    ): CyclingClawResult<Unit> {
+        if (!EVENT_ID.matches(eventId)) return CyclingClawResult.Failure(CyclingClawError.RESPONSE)
+        val response = send(
+            method = "PUT",
+            url = CyclingClawEndpointPolicy.apiUrl(serverUrl, "/me/training-events/$eventId"),
+            token = token,
+            jsonBody = JSONObject().put("completed", true).toString(),
+            allowLocalHttp = allowLocalHttp,
+            maxBytes = 64 * 1024
+        )
+        response.failureOrNull()?.let { return it }
+        return CyclingClawResult.Success(Unit)
+    }
+
     suspend fun downloadWorkout(
         serverUrl: String,
         token: String,
@@ -638,7 +807,8 @@ class CyclingClawClient(
         allowLocalHttp: Boolean,
         maxBytes: Int,
         rawBody: ByteArray? = null,
-        contentType: String? = null
+        contentType: String? = null,
+        extraHeaders: Map<String, String> = emptyMap()
     ): Response = withContext(Dispatchers.IO) {
         CyclingClawEndpointPolicy.requestProblem(url, allowLocalHttp)?.let {
             return@withContext Response(failure = CyclingClawResult.Failure(it))
@@ -675,6 +845,7 @@ class CyclingClawClient(
             ).toInt()
             connection.setRequestProperty("Accept", "application/json, application/xml")
             token?.let { connection.setRequestProperty("Authorization", "Bearer $it") }
+            for ((name, value) in extraHeaders) connection.setRequestProperty(name, value)
             val bodyBytes = jsonBody?.toByteArray(Charsets.UTF_8) ?: rawBody
             if (bodyBytes != null) {
                 connection.doOutput = true
@@ -737,6 +908,12 @@ class CyclingClawClient(
         }
     }
 
+
+private fun JSONObject.optIntOrNull(name: String): Int? {
+    if (!has(name) || isNull(name)) return null
+    val value = optInt(name, Int.MIN_VALUE)
+    return value.takeIf { it != Int.MIN_VALUE }
+}
 
 private fun JSONObject.optDoubleOrNull(name: String): Double? {
     if (!has(name) || isNull(name)) return null

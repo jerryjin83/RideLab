@@ -440,7 +440,7 @@ private fun CyclingClawCourseCard(
 }
 
 @Composable
-private fun CyclingClawNoticeDialog(notice: CyclingClawNotice, onDismiss: () -> Unit) {
+internal fun CyclingClawNoticeDialog(notice: CyclingClawNotice, onDismiss: () -> Unit) {
     val title = when (notice) {
         is CyclingClawNotice.Imported -> R.string.cyclingclaw_imported_title
         is CyclingClawNotice.ImportFailed -> R.string.cyclingclaw_import_failed_title

@@ -71,16 +71,19 @@ class CyclingClawClientTest {
         }
     }
 
-    @Test fun listCoursesParsesEventsAndKeepsOnlyCyclingTypes() = runBlocking {
+    @Test fun listCoursesKeepsOnlyIndoorTrainerTypes() = runBlocking {
         var path = ""
         var auth: String? = null
         val peer = server { exchange ->
             path = exchange.requestURI.path
             auth = exchange.requestHeaders.getFirst("Authorization")
             exchange.reply(200, """{"events":[
-                {"id":"evt-1","date":"2026-12-27","time":"08:00","name":"SST","description":"- 10m 55%","type":"Ride","duration_min":60,"tss":72,"distance_m":null},
+                {"id":"evt-1","date":"2026-12-27","time":"08:00","name":"SST","description":"- 10m 55%","type":"IndoorRide","duration_min":60,"tss":72,"distance_m":null,"completed":true},
                 {"id":"evt-2","date":"2026-12-28","time":"","name":"Long Run","description":"","type":"Run","duration_min":40,"tss":null,"distance_m":10000},
-                {"id":"evt-3","date":"2026-12-29","time":"","name":"Recovery","description":"","type":"Ride","duration_min":30,"tss":null,"distance_m":null}
+                {"id":"evt-road","date":"2026-12-28","time":"","name":"Road","description":"- 2h Z2","type":"Ride","duration_min":120,"tss":90},
+                {"id":"evt-strength","date":"2026-12-28","time":"","name":"Gym","description":"squats","type":"Strength","duration_min":45},
+                {"id":"evt-stretch","date":"2026-12-28","time":"","name":"Mobility","description":"stretch","type":"Stretch","duration_min":15},
+                {"id":"evt-3","date":"2026-12-29","time":"","name":"Recovery","description":"","type":"IndoorRide","duration_min":30,"tss":null,"distance_m":null}
             ]}""")
         }
         try {
@@ -95,6 +98,8 @@ class CyclingClawClientTest {
             assertEquals("SST", courses[1].name)
             assertEquals(60, courses[1].durationMinutes)
             assertEquals(72, courses[1].tss)
+            assertTrue(courses[1].completed)
+            assertFalse(courses[0].completed)
             assertTrue(courses[1].importable)
             assertEquals("/api/me/training-events", path)
             assertEquals("Bearer token-123", auth)
@@ -125,8 +130,8 @@ class CyclingClawClientTest {
     @Test fun duplicateCourseIdsAreRemovedBeforeTheUiSeesThem() = runBlocking {
         val peer = server { exchange ->
             exchange.reply(200, """{"events":[
-                {"id":"evt-1","name":"First","description":"- 1m 50%","type":"Ride"},
-                {"id":"evt-1","name":"Duplicate","description":"- 2m 60%","type":"Ride"}
+                {"id":"evt-1","name":"First","description":"- 1m 50%","type":"IndoorRide"},
+                {"id":"evt-1","name":"Duplicate","description":"- 2m 60%","type":"IndoorRide"}
             ]}""")
         }
         try {
@@ -149,7 +154,7 @@ class CyclingClawClientTest {
         }
         try {
             val result = CyclingClawClient().getProfile(base(peer), "token-123", allowLocalHttp = true)
-            assertEquals(CyclingClawResult.Success(CyclingClawProfile(245, 68.4)), result)
+            assertEquals(CyclingClawResult.Success(CyclingClawProfile(245, 68.4, 190)), result)
             assertEquals("/api/me/profile", path)
             assertEquals("Bearer token-123", auth)
         } finally {
@@ -170,10 +175,10 @@ class CyclingClawClientTest {
     @Test fun coursesAreSortedByDateAndThenTimeNewestFirst() = runBlocking {
         val peer = server { exchange ->
             exchange.reply(200, """{"events":[
-                {"id":"a","date":"2026-05-01","time":"08:00","name":"A","description":"- 1m 50%","type":"Ride"},
-                {"id":"b","date":"2026-06-01","time":"07:00","name":"B","description":"- 1m 50%","type":"Ride"},
-                {"id":"c","date":"2026-06-01","time":"18:00","name":"C","description":"- 1m 50%","type":"Ride"},
-                {"id":"d","date":"2026-05-01","time":"19:00","name":"D","description":"- 1m 50%","type":"Ride"}
+                {"id":"a","date":"2026-05-01","time":"08:00","name":"A","description":"- 1m 50%","type":"IndoorRide"},
+                {"id":"b","date":"2026-06-01","time":"07:00","name":"B","description":"- 1m 50%","type":"IndoorRide"},
+                {"id":"c","date":"2026-06-01","time":"18:00","name":"C","description":"- 1m 50%","type":"IndoorRide"},
+                {"id":"d","date":"2026-05-01","time":"19:00","name":"D","description":"- 1m 50%","type":"IndoorRide"}
             ]}""")
         }
         try {
@@ -224,7 +229,8 @@ class CyclingClawClientTest {
             val result = CyclingClawClient().uploadStravaRide(
                 serverUrl = base(peer), token = "token-123", allowLocalHttp = true,
                 tcx = tcx, fileName = "RideLab_2026-12-25_12-00-00Z.tcx",
-                name = "RideLab ride", externalId = "ridelab-7-1700000000000"
+                name = "RideLab ride", externalId = "ridelab-7-1700000000000",
+                description = "课程：甜点区间 3×10\n总时长：55:00",
             )
             assertEquals(
                 CyclingClawResult.Success(
@@ -238,7 +244,29 @@ class CyclingClawClientTest {
             assertTrue(body.contains("name=\"file\"; filename=\"RideLab_2026-12-25_12-00-00Z.tcx\""))
             assertTrue(body.contains("name=\"name\"\r\n\r\nRideLab ride"))
             assertTrue(body.contains("name=\"external_id\"\r\n\r\nridelab-7-1700000000000"))
+            assertTrue(body.contains("name=\"sport_type\"\r\n\r\nVirtualRide"))
+            assertTrue(body.contains("name=\"description\"\r\n\r\n课程：甜点区间 3×10\n总时长：55:00"))
             assertTrue(body.contains("<TrainingCenterDatabase/>"))
+        } finally {
+            peer.stop(0)
+        }
+    }
+
+    @Test fun uploadStravaRideCanSendARegularRideWhenVirtualSwitchIsOff() = runBlocking {
+        var body = ""
+        val peer = server { exchange ->
+            body = exchange.requestBody.readBytes().toString(Charsets.UTF_8)
+            exchange.reply(200, """{"status":"completed","upload_id":13,"activity_id":35}""")
+        }
+        try {
+            val result = CyclingClawClient().uploadStravaRide(
+                serverUrl = base(peer), token = "token-123", allowLocalHttp = true,
+                tcx = "<TrainingCenterDatabase/>".toByteArray(), fileName = "r.tcx",
+                name = "RideLab ride", externalId = "ridelab-8-1", virtualRide = false,
+            )
+            assertTrue(result is CyclingClawResult.Success)
+            assertTrue(body.contains("name=\"sport_type\"\r\n\r\nRide"))
+            assertFalse(body.contains("name=\"sport_type\"\r\n\r\nVirtualRide"))
         } finally {
             peer.stop(0)
         }
@@ -401,6 +429,42 @@ class CyclingClawClientTest {
         } finally {
             peer.stop(0)
         }
+    }
+
+    @Test fun deleteTrainingEventSendsDeleteWithBearer() = runBlocking {
+        var method = ""
+        var path = ""
+        var auth: String? = null
+        val peer = server { exchange ->
+            method = exchange.requestMethod; path = exchange.requestURI.path
+            auth = exchange.requestHeaders.getFirst("Authorization")
+            exchange.reply(200, """{"message":"Event deleted","event_id":"evt-1"}""")
+        }
+        try {
+            val result = CyclingClawClient().deleteTrainingEvent(base(peer), "token-123", "evt-1", true)
+            assertEquals(CyclingClawResult.Success(Unit), result)
+            assertEquals("DELETE", method)
+            assertEquals("/api/me/training-events/evt-1", path)
+            assertEquals("Bearer token-123", auth)
+        } finally { peer.stop(0) }
+    }
+
+    @Test fun markTrainingEventCompletedSendsCompletedTrue() = runBlocking {
+        var method = ""
+        var path = ""
+        var body: JSONObject? = null
+        val peer = server { exchange ->
+            method = exchange.requestMethod; path = exchange.requestURI.path
+            body = JSONObject(exchange.requestBody.readBytes().toString(Charsets.UTF_8))
+            exchange.reply(200, """{"id":"evt-1","completed":true}""")
+        }
+        try {
+            val result = CyclingClawClient().markTrainingEventCompleted(base(peer), "token-123", "evt-1", true)
+            assertEquals(CyclingClawResult.Success(Unit), result)
+            assertEquals("PUT", method)
+            assertEquals("/api/me/training-events/evt-1", path)
+            assertTrue(body!!.getBoolean("completed"))
+        } finally { peer.stop(0) }
     }
 
     @Test fun accountCodecRoundTripsWithoutLosingFields() {

@@ -6,6 +6,7 @@ import com.isaac.ridelab.ble.ftms.IndoorBikeData
 import com.isaac.ridelab.ble.ftms.PacketError
 import com.isaac.ridelab.ble.power.CyclingPowerMeasurement
 import com.isaac.ridelab.ble.power.CyclingPowerParser
+import com.isaac.ridelab.ble.csc.CyclingSpeedCadenceMeasurement
 import java.util.UUID
 import com.isaac.ridelab.ble.fec.FecState
 import com.isaac.ridelab.ble.control.*
@@ -27,6 +28,14 @@ data class CyclingPowerLiveData(
     val measurement: CyclingPowerMeasurement,
     val receivedAtMs: Long,
     val cadenceRpm: TimedMetric<Double>?,
+)
+
+data class CyclingSpeedCadenceLiveData(
+    val measurement: CyclingSpeedCadenceMeasurement,
+    val receivedAtMs: Long,
+    val cadenceRpm: TimedMetric<Double>? = null,
+    /** Wheel RPM requires no circumference; speed KPH is intentionally not inferred. */
+    val wheelRpm: TimedMetric<Double>? = null,
 )
 
 data class TimedMetric<T>(val value: T, val receivedAtMs: Long) {
@@ -61,6 +70,8 @@ data class GattDeviceState(
     val fec: FecState = FecState(),
     val capabilities: TrainerCapabilities = TrainerCapabilities(),
     val ftmsControl: FtmsControlState = FtmsControlState(),
+    /** Supplemental CSC data when the trainer also exposes 0x1816 while FTMS/CP is primary. */
+    val cyclingSpeedCadence: CyclingSpeedCadenceLiveData? = null,
 ) {
     val control: TrainerControlState get() = TrainerControlPolicy.project(capabilities, fec, ftmsControl)
     val lastRequestedTarget: Int? get() = when (capabilities.protocol) {
@@ -75,5 +86,6 @@ data class GattDeviceState(
     val hasIndoorBikeData: Boolean get() = services.any { service ->
         service.uuid == BleUuids.FITNESS_MACHINE && service.characteristics.any { it.uuid == FtmsConstants.INDOOR_BIKE_DATA }
     }
+    val hasCyclingSpeedCadence: Boolean get() = services.any { it.uuid == BleUuids.CYCLING_SPEED_CADENCE }
     val isActive: Boolean get() = connection !in setOf(ConnectionState.DISCONNECTED, ConnectionState.FAILED)
 }

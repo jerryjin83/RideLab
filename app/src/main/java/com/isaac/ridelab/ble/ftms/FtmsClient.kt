@@ -1,5 +1,6 @@
 package com.isaac.ridelab.ble.ftms
 
+import com.isaac.ridelab.ble.diagnostics.DeviceDiagnosticsLog
 import android.Manifest
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothAdapter
@@ -41,10 +42,15 @@ import com.isaac.ridelab.data.model.TimedMetric
 import com.isaac.ridelab.data.model.SimulatedDevices
 import com.isaac.ridelab.data.model.MeasurementSource
 import com.isaac.ridelab.data.model.CyclingPowerLiveData
+import com.isaac.ridelab.data.model.CyclingSpeedCadenceLiveData
 import com.isaac.ridelab.ble.power.CyclingPowerParser
 import com.isaac.ridelab.ble.power.CyclingPowerMeasurement
 import com.isaac.ridelab.ble.power.CyclingPowerParseResult
 import com.isaac.ridelab.ble.power.CrankCadenceCalculator
+import com.isaac.ridelab.ble.power.CrankRevolutionData
+import com.isaac.ridelab.ble.csc.CyclingSpeedCadenceParser
+import com.isaac.ridelab.ble.csc.CscParseResult
+import com.isaac.ridelab.ble.csc.WheelRpmCalculator
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
@@ -61,7 +67,7 @@ internal fun simulatedT3TrainerCapabilities() = TrainerCapabilities(
  * Public calls and all state updates run on the main thread. Experimental FE-C is delegated.
  */
 @SuppressLint("MissingPermission") // Checked before connection; revocations are handled by guarded operations.
-class FtmsClient(context: Context) {
+class FtmsClient(context: Context, private val diagnosticRole: String = "trainer") {
     private val context = context.applicationContext
     private val handler = Handler(Looper.getMainLooper())
     private val mutableState = MutableStateFlow(GattDeviceState())
@@ -69,14 +75,20 @@ class FtmsClient(context: Context) {
     private var simulated = false
     private var gatt: BluetoothGatt? = null
     private var measurementCharacteristic: BluetoothGattCharacteristic? = null
+    /** Supplemental CP/CSC characteristics when FTMS is the primary measurement source. */
+    private var cyclingPowerCharacteristic: BluetoothGattCharacteristic? = null
+    private var speedCadenceCharacteristic: BluetoothGattCharacteristic? = null
+    private val supplementalSubscriptions = ArrayDeque<BluetoothGattCharacteristic>()
     private val crankCadence = CrankCadenceCalculator()
+    private val cscCadence = CrankCadenceCalculator()
+    private val cscWheelRpm = WheelRpmCalculator()
     private var pendingCccd: BluetoothGattDescriptor? = null
     private var closed = false
     private var ftmsControl: FtmsGattControl? = null
     private var requiredProtocol: ControlProtocol? = null
     private val fec = FecOverBleTrainerController(handler,
         publish = { mutableState.value = state.value.copy(fec = it) },
-        onTimeout = { fail(GattFailure.TIMEOUT) })
+        onTimeout = { fail(GattFailure.TIMEOUT) }, diagnosticRole = diagnosticRole)
 
     /** Sole dispatch point for both callers; never broadcast to both protocols. */
     fun setTargetPower(watts: Int, owner: ControlOwner, workoutOwnsControl: Boolean): Boolean {
@@ -95,14 +107,20 @@ class FtmsClient(context: Context) {
         }
         if (!current.isActive || !TrainerControlPolicy.permits(current.control, watts, owner, workoutOwnsControl)) {
             Log.w(TAG, "Trainer target rejected watts=$watts owner=$owner workoutOwner=$workoutOwnsControl control=${current.control}")
+            DeviceDiagnosticsLog.event("TARGET", "role=$diagnosticRole REJECTED watts=$watts owner=$owner " +
+                "workoutOwner=$workoutOwnsControl control=${current.control}")
             return false
         }
         Log.i(TAG, "Trainer target dispatch watts=$watts owner=$owner protocol=${current.capabilities.protocol}")
-        return TrainerControlPolicy.dispatch(current.control, watts, owner, workoutOwnsControl,
+        val accepted = TrainerControlPolicy.dispatch(current.control, watts, owner, workoutOwnsControl,
             fec = { target ->
                 fec.sendTargetPower(target)
                 state.value.fec.status in setOf(FecStatus.WRITING, FecStatus.SENT)
             }, ftms = { target -> ftmsControl?.setTargetPower(target) == true })
+        DeviceDiagnosticsLog.event("TARGET", "role=$diagnosticRole address=${state.value.device?.address} " +
+            "watts=$watts owner=$owner workoutOwner=$workoutOwnsControl protocol=${current.capabilities.protocol} " +
+            "adapter=${current.capabilities.adapterId} accepted=$accepted")
+        return accepted
     }
     /**
      * Send the current roadbook grade as trainer resistance (never ERG). FTMS uses
@@ -145,6 +163,8 @@ class FtmsClient(context: Context) {
             ControlProtocol.NONE -> false
         }
         if (!result) Log.w(TAG, "Trainer simulation grade rejected gradePct=$grade protocol=${capabilities.protocol}")
+        DeviceDiagnosticsLog.event("SIMULATION", "role=$diagnosticRole address=${state.value.device?.address} " +
+            "gradePct=$grade crr=$effectiveCrr cda=$effectiveCda protocol=${capabilities.protocol} accepted=$result")
         return result
     }
 
@@ -245,6 +265,8 @@ class FtmsClient(context: Context) {
         this.requiredProtocol = requiredProtocol
         mutableState.value = GattDeviceState(device = device, connection = ConnectionState.CONNECTING)
         Log.i(TAG, "Connect address=${device.address} name=${device.name} advertised=${device.advertisedServices}")
+        DeviceDiagnosticsLog.recordDevice(diagnosticRole, device)
+        DeviceDiagnosticsLog.event("GATT", "role=$diagnosticRole connect address=${device.address} name=${device.name}")
         guarded {
             if (ContextCompat.checkSelfPermission(context, Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) {
                 fail(GattFailure.PERMISSION_REQUIRED)
@@ -269,6 +291,7 @@ class FtmsClient(context: Context) {
     private val callbacks = object : BluetoothGattCallback() {
         override fun onConnectionStateChange(gatt: BluetoothGatt, status: Int, newState: Int) = dispatch(gatt) {
             Log.i(TAG, "Connection status=$status newState=$newState address=${state.value.device?.address}")
+            DeviceDiagnosticsLog.event("GATT", "role=$diagnosticRole connection status=$status newState=$newState phase=${state.value.connection} address=${state.value.device?.address}")
             if (status != BluetoothGatt.GATT_SUCCESS) {
                 fail(if (state.value.connection == ConnectionState.CONNECTING) GattFailure.CONNECT_FAILED else GattFailure.CONNECTION_LOST, status)
             } else if (newState == BluetoothProfile.STATE_CONNECTED && state.value.connection == ConnectionState.CONNECTING) {
@@ -286,10 +309,12 @@ class FtmsClient(context: Context) {
         override fun onServicesDiscovered(gatt: BluetoothGatt, status: Int) = dispatch(gatt) {
             if (state.value.connection != ConnectionState.DISCOVERING) return@dispatch
             Log.i(TAG, "Services discovered address=${state.value.device?.address} status=$status count=${gatt.services.size}")
+            DeviceDiagnosticsLog.event("GATT", "role=$diagnosticRole servicesDiscovered address=${state.value.device?.address} status=$status count=${gatt.services.size}")
             if (status != BluetoothGatt.GATT_SUCCESS) {
                 fail(GattFailure.DISCOVERY_FAILED, status)
                 return@dispatch
             }
+            DeviceDiagnosticsLog.recordGatt(diagnosticRole, state.value.device?.address, state.value.device?.name, gatt)
             handler.removeCallbacks(timeout)
             val services = gatt.services.map { service ->
                 Log.i(TAG, "Service uuid=${service.uuid} instance=${service.instanceId} type=${service.type}")
@@ -302,20 +327,41 @@ class FtmsClient(context: Context) {
             mutableState.value = state.value.copy(services = services, discoveryComplete = true, connection = ConnectionState.CONNECTED)
             Log.i(TAG, "Capabilities FTMS=${state.value.hasFtms} CyclingPower=${state.value.hasCyclingPower} IndoorBikeData=${state.value.hasIndoorBikeData}")
             // Advertising is never used to gate connection or FTMS detection.
-            measurementCharacteristic = gatt.services.filter { it.uuid == BleUuids.FITNESS_MACHINE }
+            val indoorBike = gatt.services.filter { it.uuid == BleUuids.FITNESS_MACHINE }
                 .flatMap { it.characteristics }.firstOrNull { it.uuid == FtmsConstants.INDOOR_BIKE_DATA }
-            var source = MeasurementSource.FTMS
-            if (measurementCharacteristic == null) {
-                measurementCharacteristic = gatt.services.filter { it.uuid == BleUuids.CYCLING_POWER }
-                    .flatMap { it.characteristics }.firstOrNull { it.uuid == CyclingPowerParser.MEASUREMENT_UUID }
-                source = MeasurementSource.CYCLING_POWER
+            val cyclingPower = gatt.services.filter { it.uuid == BleUuids.CYCLING_POWER }
+                .flatMap { it.characteristics }.firstOrNull { it.uuid == CyclingPowerParser.MEASUREMENT_UUID }
+            val speedCadence = gatt.services.filter { it.uuid == BleUuids.CYCLING_SPEED_CADENCE }
+                .flatMap { it.characteristics }.firstOrNull { it.uuid == CyclingSpeedCadenceParser.MEASUREMENT_UUID }
+            measurementCharacteristic = indoorBike ?: cyclingPower
+            val source = when {
+                indoorBike != null -> MeasurementSource.FTMS
+                cyclingPower != null -> MeasurementSource.CYCLING_POWER
+                else -> null
             }
-            mutableState.value = state.value.copy(measurementSource = if (measurementCharacteristic != null) source else null)
-            Log.i(TAG, "Measurement source=${state.value.measurementSource} characteristic=${measurementCharacteristic?.uuid}")
-            val initial = TrainerControlPolicy.select(state.value.device?.name, services, null, null)
+            // T3 and similar dual-exposing trainers can stream FTMS, CP and CSC at the same
+            // time. Keep FTMS as the primary source; subscribe to the other standard
+            // measurement characteristics separately so they never merge into live power.
+            cyclingPowerCharacteristic = cyclingPower?.takeIf { it !== measurementCharacteristic }
+            speedCadenceCharacteristic = speedCadence
+            supplementalSubscriptions.clear()
+            listOfNotNull(cyclingPowerCharacteristic, speedCadenceCharacteristic).forEach { extra ->
+                if (canSubscribe(extra)) supplementalSubscriptions.add(extra)
+                else Log.i(TAG, "Supplemental measurement $extra skipped: notify/CCCD unavailable")
+            }
+            mutableState.value = state.value.copy(measurementSource = source)
+            Log.i(TAG, "Measurement source=$source characteristic=${measurementCharacteristic?.uuid} " +
+                "supplementalCP=${cyclingPowerCharacteristic?.uuid} csc=${speedCadenceCharacteristic?.uuid} " +
+                "supplementalQueue=${supplementalSubscriptions.map { it.uuid }}")
+            val initial = TrainerControlPolicy.select(
+                state.value.device?.name, services, null, null, state.value.device?.address
+            )
+            Log.i(TAG, "Initial trainer ERG adapter=${initial.adapterId} protocol=${initial.protocol}")
+            DeviceDiagnosticsLog.recordCapabilities(diagnosticRole, state.value.device?.address, initial)
             fec.detect(gatt, services, initial.powerRange ?: TrainerErgProfile(50, 200))
-            // Existing measurement CCCD first, then FTMS setup, then selected FE-C CCCD.
+            // Primary measurement CCCD first, then supplemental CP/CSC CCCDs, then FTMS setup.
             if (measurementCharacteristic != null) subscribe(gatt, measurementCharacteristic!!)
+            else if (supplementalSubscriptions.isNotEmpty()) subscribe(gatt, supplementalSubscriptions.removeFirst())
             else startControlSetup(gatt)
         }
 
@@ -323,15 +369,22 @@ class FtmsClient(context: Context) {
             if (ftmsControl?.onDescriptor(descriptor, status) == true) return@dispatch
             if (fec.onDescriptorWrite(descriptor, status)) return@dispatch
             if (descriptor !== pendingCccd || state.value.connection != ConnectionState.SUBSCRIBING) return@dispatch
-            Log.i(TAG, "CCCD write completed uuid=${descriptor.uuid} status=$status")
+            val subscribedCharacteristic = descriptor.characteristic
+            Log.i(TAG, "CCCD write completed characteristic=${subscribedCharacteristic.uuid} status=$status")
             pendingCccd = null
             if (status != BluetoothGatt.GATT_SUCCESS) {
                 fail(GattFailure.SUBSCRIPTION_FAILED, status)
             } else {
                 handler.removeCallbacks(timeout)
-                mutableState.value = state.value.copy(connection = ConnectionState.STREAMING)
-                Log.i(TAG, "Notifications enabled characteristic=${measurementCharacteristic?.uuid}; waiting for packets")
-                startControlSetup(gatt)
+                if (supplementalSubscriptions.isNotEmpty()) {
+                    val next = supplementalSubscriptions.removeFirst()
+                    Log.i(TAG, "Notifications enabled characteristic=${subscribedCharacteristic.uuid}; subscribing supplemental ${next.uuid}")
+                    subscribe(gatt, next)
+                } else {
+                    mutableState.value = state.value.copy(connection = ConnectionState.STREAMING)
+                    Log.i(TAG, "Notifications enabled characteristic=${subscribedCharacteristic.uuid}; waiting for packets")
+                    startControlSetup(gatt)
+                }
             }
         }
 
@@ -378,11 +431,18 @@ class FtmsClient(context: Context) {
     private fun startControlSetup(session: BluetoothGatt) {
         ftmsControl = FtmsGattControl(session, handler,
             publish = { mutableState.value = state.value.copy(ftmsControl = it) },
-            capabilities = { mutableState.value = state.value.copy(capabilities = it) }, finished = {
+            capabilities = {
+                mutableState.value = state.value.copy(capabilities = it)
+                DeviceDiagnosticsLog.recordCapabilities(diagnosticRole, state.value.device?.address, it)
+            }, finished = {
                 if (state.value.capabilities.protocol == ControlProtocol.FEC) fec.subscribe()
-            }, transportTimeout = { fail(GattFailure.TIMEOUT) })
-        ftmsControl!!.start(state.value.device?.name, state.value.services, requiredProtocol)
+            }, transportTimeout = { fail(GattFailure.TIMEOUT) }, diagnosticRole = diagnosticRole)
+        ftmsControl!!.start(state.value.device?.name, state.value.device?.address, state.value.services, requiredProtocol)
     }
+
+    private fun canSubscribe(characteristic: BluetoothGattCharacteristic): Boolean =
+        characteristic.properties and BluetoothGattCharacteristic.PROPERTY_NOTIFY != 0 &&
+            characteristic.getDescriptor(FtmsConstants.CLIENT_CHARACTERISTIC_CONFIGURATION) != null
 
     @Suppress("DEPRECATION")
     private fun subscribe(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic) {
@@ -413,29 +473,29 @@ class FtmsClient(context: Context) {
     }
 
     private fun receive(characteristic: BluetoothGattCharacteristic, value: ByteArray) {
+        DeviceDiagnosticsLog.packet(diagnosticRole, "IN", state.value.device?.address, characteristic.uuid.toString(), value)
         if (ftmsControl?.receive(characteristic, value) == true) return
         if (fec.receive(characteristic, value)) return
-        if (characteristic !== measurementCharacteristic || state.value.connection !in setOf(ConnectionState.SUBSCRIBING, ConnectionState.STREAMING)) return
-        val hex = value.joinToString("") { "%02x".format(it.toInt() and 0xff) }
-        val count = state.value.notificationCount + 1
-        if (state.value.measurementSource == MeasurementSource.CYCLING_POWER) {
-            when (val result = CyclingPowerParser.parse(value)) {
-                is CyclingPowerParseResult.Success -> {
-                    val data = result.measurement
-                    val now = SystemClock.elapsedRealtime()
-                    val cadence = crankCadence.update(data.crank, now)
-                    Log.d(TAG, "CyclingPowerMeasurement uuid=0x2A63 packet=$count raw=$hex flags=0x${data.flags.toString(16)} instantaneousPowerWatts=${data.instantaneousPowerWatts} crank=${data.crank} wheel=${data.wheel} cadenceRpm=${cadence?.value}")
-                    mutableState.value = state.value.copy(notificationCount = count, lastPacketError = null,
-                        cyclingPower = CyclingPowerLiveData(data, now, cadence))
-                }
-                is CyclingPowerParseResult.Invalid -> {
-                    Log.w(TAG, "Malformed CyclingPowerMeasurement uuid=0x2A63 packet=$count raw=$hex flags=${value.take(2)} reason=${result.reason} offset=${result.offset}")
-                    mutableState.value = state.value.copy(notificationCount = count,
-                        malformedPacketCount = state.value.malformedPacketCount + 1, lastPacketError = result.reason)
-                }
-            }
+        if (state.value.connection !in setOf(ConnectionState.SUBSCRIBING, ConnectionState.STREAMING)) return
+        if (characteristic === speedCadenceCharacteristic) {
+            receiveSpeedCadence(value)
             return
         }
+        if (characteristic === cyclingPowerCharacteristic) {
+            receiveCyclingPower(value, primary = false)
+            return
+        }
+        if (characteristic !== measurementCharacteristic) return
+        if (state.value.measurementSource == MeasurementSource.CYCLING_POWER) {
+            receiveCyclingPower(value, primary = true)
+            return
+        }
+        receiveIndoorBike(value)
+    }
+
+    private fun receiveIndoorBike(value: ByteArray) {
+        val hex = value.joinToString("") { "%02x".format(it.toInt() and 0xff) }
+        val count = state.value.notificationCount + 1
         when (val result = FtmsParser.parseIndoorBikeData(value)) {
             is IndoorBikeParseResult.Success -> {
                 val data = result.data
@@ -449,6 +509,67 @@ class FtmsClient(context: Context) {
                 Log.w(TAG, "Malformed IndoorBikeData packet=$count raw=$hex reason=${result.reason} offset=${result.offset}")
                 mutableState.value = state.value.copy(notificationCount = count,
                     malformedPacketCount = state.value.malformedPacketCount + 1, lastPacketError = result.reason)
+            }
+        }
+    }
+
+    private fun receiveCyclingPower(value: ByteArray, primary: Boolean) {
+        val hex = value.joinToString("") { "%02x".format(it.toInt() and 0xff) }
+        val now = SystemClock.elapsedRealtime()
+        val count = state.value.notificationCount + 1
+        val kind = if (primary) "primary" else "supplemental"
+        when (val result = CyclingPowerParser.parse(value)) {
+            is CyclingPowerParseResult.Success -> {
+                val data = result.measurement
+                val cadence = crankCadence.update(data.crank, now)
+                Log.d(TAG, "CyclingPowerMeasurement source=$kind packet=$count raw=$hex flags=0x${data.flags.toString(16)} instantaneousPowerWatts=${data.instantaneousPowerWatts} crank=${data.crank} wheel=${data.wheel} cadenceRpm=${cadence?.value}")
+                DeviceDiagnosticsLog.event("CP", "role=$diagnosticRole address=${state.value.device?.address} source=$kind payload=$hex " +
+                    "flags=0x${data.flags.toString(16)} powerW=${data.instantaneousPowerWatts} cadenceRpm=${cadence?.value} " +
+                    "crank=${data.crank} wheel=${data.wheel} balancePct=${data.pedalPowerBalancePercent} " +
+                    "balanceLeft=${data.pedalPowerBalanceReferenceLeft} torqueNm=${data.accumulatedTorqueNm} " +
+                    "torqueCrankBased=${data.accumulatedTorqueCrankBased} forceMaxN=${data.extremeForceMaxNewtons} " +
+                    "forceMinN=${data.extremeForceMinNewtons} torqueMaxNm=${data.extremeTorqueMaxNm} " +
+                    "torqueMinNm=${data.extremeTorqueMinNm} minAngleDeg=${data.extremeMinAngleDegrees} " +
+                    "maxAngleDeg=${data.extremeMaxAngleDegrees} topDeadSpotDeg=${data.topDeadSpotAngleDegrees} " +
+                    "bottomDeadSpotDeg=${data.bottomDeadSpotAngleDegrees} accumulatedEnergyKj=${data.accumulatedEnergyKj} " +
+                    "offsetCompensation=${data.offsetCompensationIndicator}")
+                var next = state.value.copy(cyclingPower = CyclingPowerLiveData(data, now, cadence))
+                if (primary) next = next.copy(notificationCount = count, lastPacketError = null)
+                mutableState.value = next
+            }
+            is CyclingPowerParseResult.Invalid -> {
+                Log.w(TAG, "Malformed CyclingPowerMeasurement source=$kind packet=$count raw=$hex flags=${value.take(2)} reason=${result.reason} offset=${result.offset}")
+                DeviceDiagnosticsLog.event("CP", "role=$diagnosticRole address=${state.value.device?.address} source=$kind MALFORMED " +
+                    "reason=${result.reason} offset=${result.offset} payload=$hex")
+                if (primary) mutableState.value = state.value.copy(notificationCount = count,
+                    malformedPacketCount = state.value.malformedPacketCount + 1, lastPacketError = result.reason)
+            }
+        }
+    }
+
+    private fun receiveSpeedCadence(value: ByteArray) {
+        val now = SystemClock.elapsedRealtime()
+        val hex = value.joinToString("") { "%02x".format(it.toInt() and 0xff) }
+        when (val result = CyclingSpeedCadenceParser.parse(value)) {
+            is CscParseResult.Success -> {
+                val data = result.measurement
+                val previous = state.value.cyclingSpeedCadence
+                val cadence = data.crank?.let {
+                    cscCadence.update(CrankRevolutionData(it.revolutions, it.lastEventTime1024), now)
+                } ?: previous?.cadenceRpm
+                val wheelRpm = data.wheel?.let { cscWheelRpm.update(it, now) } ?: previous?.wheelRpm
+                Log.d(TAG, "CscMeasurement payload=$hex flags=0x${data.flags.toString(16)} wheel=${data.wheel} crank=${data.crank} cadenceRpm=${cadence?.value} wheelRpm=${wheelRpm?.value}")
+                DeviceDiagnosticsLog.event("CSC", "role=$diagnosticRole address=${state.value.device?.address} payload=$hex " +
+                    "flags=0x${data.flags.toString(16)} wheel=${data.wheel} crank=${data.crank} " +
+                    "cadenceRpm=${cadence?.value} wheelRpm=${wheelRpm?.value}")
+                mutableState.value = state.value.copy(cyclingSpeedCadence = CyclingSpeedCadenceLiveData(
+                    data, now, cadence, wheelRpm,
+                ))
+            }
+            is CscParseResult.Invalid -> {
+                Log.w(TAG, "Malformed CscMeasurement payload=$hex reason=${result.reason} offset=${result.offset}")
+                DeviceDiagnosticsLog.event("CSC", "role=$diagnosticRole address=${state.value.device?.address} MALFORMED " +
+                    "reason=${result.reason} offset=${result.offset} payload=$hex")
             }
         }
     }
@@ -479,9 +600,11 @@ class FtmsClient(context: Context) {
 
     private fun fail(reason: GattFailure, code: Int? = null) {
         Log.e(TAG, "GATT failure reason=$reason code=$code phase=${state.value.connection} address=${state.value.device?.address}")
+        DeviceDiagnosticsLog.event("GATT", "role=$diagnosticRole FAILURE reason=$reason code=$code phase=${state.value.connection} address=${state.value.device?.address}")
         releaseGatt()
         mutableState.value = state.value.copy(connection = ConnectionState.FAILED,
-            issue = GattIssue(reason, code), metrics = TrainerMetrics(), cyclingPower = null)
+            issue = GattIssue(reason, code), metrics = TrainerMetrics(), cyclingPower = null,
+            cyclingSpeedCadence = null)
     }
 
     private fun releaseGatt(): Boolean {
@@ -491,7 +614,10 @@ class FtmsClient(context: Context) {
         val previous = gatt
         gatt = null // Invalidate queued callbacks before disconnect/close.
         measurementCharacteristic = null
-        crankCadence.reset()
+        cyclingPowerCharacteristic = null
+        speedCadenceCharacteristic = null
+        supplementalSubscriptions.clear()
+        crankCadence.reset(); cscCadence.reset(); cscWheelRpm.reset()
         pendingCccd = null
         var clean = true
         if (previous != null) {
@@ -511,14 +637,17 @@ class FtmsClient(context: Context) {
         if (simulated) {
             simulated = false
             mutableState.value = state.value.copy(connection = ConnectionState.DISCONNECTED,
-                metrics = TrainerMetrics(), cyclingPower = null, issue = null)
+                metrics = TrainerMetrics(), cyclingPower = null, cyclingSpeedCadence = null, issue = null)
             return
         }
-        if (gatt != null) Log.i(TAG, "Disconnect requested address=${state.value.device?.address}")
+        if (gatt != null) {
+            Log.i(TAG, "Disconnect requested address=${state.value.device?.address}")
+            DeviceDiagnosticsLog.event("GATT", "role=$diagnosticRole disconnect address=${state.value.device?.address}")
+        }
         val clean = releaseGatt()
         // Retain the discovered UUIDs for diagnosis, but never show old measurements as live.
         mutableState.value = state.value.copy(connection = ConnectionState.DISCONNECTED,
-            metrics = TrainerMetrics(), cyclingPower = null,
+            metrics = TrainerMetrics(), cyclingPower = null, cyclingSpeedCadence = null,
             issue = if (clean) state.value.issue else GattIssue(GattFailure.CLEANUP_FAILED))
     }
 

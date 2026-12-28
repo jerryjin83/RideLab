@@ -71,7 +71,8 @@ not automatically replayed. Confirm hardware behavior after reconnect.
 
 RideSessionTest exercises no disconnect on STARTING/ACTIVE UI hide, elapsed time
 across 25 minutes without ticks, duplicate start, explicit stop ordering/cleanup,
-startup errors, one-attempt gating and independent retry budgets. FE-C/HR parser
+startup errors, exhausted-budget gating (historical one-attempt policy), and current repeated
+backoff/retry behavior via `ReconnectBackoff` tests. FE-C/HR parser
 regression tests are included. Production and existing instrumented-test sources
 compile; the native click-path test now waits for service binding. No APK is built
 and no instrumented/device test is claimed to have run.
@@ -108,7 +109,8 @@ Capture RideLabRide, RideLabGatt and RideLabHeartRate from before Start through 
 - Service created, Ride STARTING, Ride ACTIVE with start timestamp and device addresses.
 - UI hidden phase=ACTIVE preserve=true (must not be followed by intentional GATT disconnect).
 - Existing connection state, raw measurement logs and FEC write/subscription results.
-- Reconnect scheduled/invoked role/address/attempt=1/1 and corresponding BLE statuses.
+- Reconnect invoked/succeeded role/address and corresponding BLE statuses; repeated attempts
+  use the documented 3/5/10/20/30-second backoff while the ride remains ACTIVE.
 - Ride STOPPING/IDLE, foreground start errors or unexpected Service destroyed.
 
 Send phone/Android version, notification permission/channel state, timing, screenshots

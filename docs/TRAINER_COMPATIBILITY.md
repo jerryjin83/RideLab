@@ -56,8 +56,12 @@ Selection is made once per connection from actual GATT capabilities:
    and still requires explicit manual Apply or explicit workout resume.
 
 FTMS setup errors leave available measurement streaming intact. An ATT operation that never
-completes times out after 10 seconds and asks the existing owner to close the ambiguous GATT;
-the existing one-attempt reconnect budget applies during a ride. No new retry loop is added.
+completes times out after 10 seconds and asks the existing owner to close the ambiguous GATT.
+While the same ride remains ACTIVE/PAUSED, each lost role retries with a 3, 5, 10, 20, 30 s
+(and then 30 s) backoff until a connection is usable again, the ride ends, or the user
+disconnects. An unsuccessful attempt does not end the ride or reset its session/elapsed
+clock; samples continue during the outage with the unavailable fields null and resume when
+the device is back. The backoff resets after a successful reconnect or a new ride.
 
 ## FTMS protocol and transaction safety
 
@@ -88,6 +92,47 @@ all pending operations, targets, authorization and deadlines are discarded; the 
 existing identity check ignores callbacks from replaced sessions. Nothing is replayed on reconnect.
 Devices requiring extra proprietary activation or additional machine-start commands are unsupported.
 
+## ERG adapter layer
+
+`TrainerControlPolicy.select` no longer embeds trainer-model branches itself. Capability
+selection is delegated to `TrainerErgAdapters` (`ble/control/TrainerErgAdapters.kt`):
+
+- `TrainerControlPolicy.select` computes the generic, conservative candidate for the
+  connected services.
+- `TrainerErgAdapters` passes `TrainerErgContext` (name, address, discovered services,
+  FTMS feature/power-range bytes, generic capabilities) through an ordered list of
+  `TrainerErgAdapter` implementations.
+- The first adapter returning a capability set wins; `null` means "not applicable" and
+  lets the next adapter/default handle it. The selected `adapterId` is stored in
+  `TrainerCapabilities` and logged by the GATT owner.
+- The default path is capability-based, not a model allow-list: a complete FE-C
+  FEC1/FEC2/FEC3 layout permits manual and automatic ERG within the conservative
+  50–200 W generic profile. FTMS must pass the full feature/characteristic contract
+  (including Power Target Setting bit 3) and a valid device-reported range; it then
+  receives ERG/automatic workout permission with that reported range.
+- `automaticErg` therefore means "the standard ERG capability checks passed"; brand
+  identity is not required for ERG. Missing features/ranges still fail closed.
+
+Current model-specific entries:
+
+- `thinkrider.x2max`: verified ThinkRider X2 MAX identity + FE-C → raises the generic
+  50–200 W profile to the verified 50–2000 W profile (`VERIFIED_PROFILE`). ERG itself
+  is already permitted by the generic FE-C capability path.
+- CycPlus T2 (e.g. `T2 40205`) now uses the generic FTMS path: Power Target Setting
+  bit is present, range is device-reported 0–2000 W / 1 W, and automatic ERG is
+  enabled without a model adapter. The former temporary `cycplus.t2` adapter was
+  removed because new trainers should not require a per-model permission patch.
+- Garmin or other brands also use the default path when their advertised standard
+  capabilities satisfy the same rules.
+
+To add a future brand/model override, create an object implementing
+`TrainerErgAdapter`, check the exact name/address (and capability evidence) inside
+`adapt`, and prepend it to `TrainerErgAdapters.registered` when it must run before
+broader rules. Keep unknown devices on the default. Never add an unverified profile
+just from a brand name; `docs/TRAINER_COMPATIBILITY.md` already records which devices
+have been physically verified. Tests in `TrainerErgAdapterTest` cover default fallback,
+model override, FTMS non-inheritance and custom adapter priority.
+
 ## Limits, preferences and UI
 
 - Confirmed FE-C layout plus known X2 MAX model identification retains 50–2000 W and existing
@@ -95,7 +140,9 @@ Devices requiring extra proprietary activation or additional machine-start comma
   `ThinkRider X2 MAX` / `ThinkRider X2Max` (case-insensitive). Name alone never enables control.
   This is model recognition, not authenticated hardware identity; renamed/unrecognized devices
   intentionally receive conservative behavior until their identity is verified.
-- Other FE-C devices use 50–200 W, manual-only, visibly marked conservative/unverified.
+- Other FE-C devices with the complete layout use the conservative 50–200 W profile,
+  visibly marked conservative/unverified; ERG and automatic workouts are permitted
+  within that range once the capability contract is present.
 - FTMS uses its valid device-reported range and increment, restricted to nonnegative signed-16
   targets. Negative lower limits are advanced to the first nonnegative aligned value. Missing,
   unreadable, truncated, reversed, wholly negative or zero-increment ranges disable FTMS ERG.
@@ -111,10 +158,14 @@ Devices requiring extra proprietary activation or additional machine-start comma
   selects saved target, else last requested, else 100 W; pending-only bounds/increment adjustment
   is visible before Apply and never writes a trainer command or overwrites the saved value.
 - FTMS shows ACCEPTED only after the successful protocol response. FE-C retains its transport-only
-  wording. The UI exposes control protocol, measurement-only state, failures and manual-only policy
-  through existing state/ViewModel wiring. All 14 new strings exist in seven languages.
+  wording. The UI exposes control protocol, measurement-only state and failures through existing
+  state/ViewModel wiring. Model-only range overrides still use adapters, but ERG support itself is
+  decided from the standard capability contract. All 14 new strings exist in seven languages.
 - Raw ride `targetPowerWatts` continues to mean last requested target, now from the selected
   adapter. It does not claim measured output or accepted resistance. No schema change.
+
+See `docs/DEVICE_DIAGNOSTICS.md` for the durable local metadata and ride-data log used
+when collecting evidence for a new trainer adapter.
 
 ## Compatibility claims and tests
 
@@ -148,7 +199,8 @@ APK/AAB. Existing compile-SDK compatibility and Android/Compose API deprecation 
    owns control. Pause/resume/skip, initial FTP test entry and ending retain existing behavior.
    Test disconnect: course pauses; recovery does not send a target until explicit resume.
 3. New FTMS trainer: close other controlling apps. Pedal comfortably; connect, inspect GATT and
-   reported range/step. Confirm FTMS control and manual-only message. Merely connecting/restoring
+   reported range/step. With the full target-power feature set the standard capability checks
+   permit automatic ERG; missing feature bits/ranges stay disabled. Merely connecting/restoring
    a preference must produce no CP command. Use a low supported target (100 W if in range/aligned).
 4. Apply once. Log sequence must show CP/Status CCCD success; outgoing 00, ATT success and
    80 00 01; outgoing 05 64 00 (for 100 W), ATT success and 80 05 01. Only then show acceptance.
@@ -159,7 +211,8 @@ APK/AAB. Existing compile-SDK compatibility and Android/Compose API deprecation 
    Fault-injection timeout/rejection tests are unit tests, not a claim of hardware coverage.
 6. With both trainer and HR, test recording, rotation, Home and screen lock; return and explicitly
    apply a target. Check records/history and values remain separate. Confirm automatic workout/FTP
-   test start is disabled for FTMS and unverified FE-C, while free rides still work.
+   test start is available when the standard ERG capability checks pass, and disabled for missing
+   target-power feature bits/ranges while free rides still work.
 7. Check the range, step, messages and disabled states in all seven languages on a narrow screen.
 
 Capture `RideLabGatt` from connect through failure: complete service/characteristic/descriptor

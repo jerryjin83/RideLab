@@ -16,7 +16,8 @@ data class RideUiState(val trainer: GattDeviceState, val heartRate: HeartRateSta
     val ride: RideState, val serviceReady: Boolean, val erg: ErgTargetUi,
     val workout: WorkoutState, val rampResult: RampTestResult?, val profile: FtpState,
     val powerMeter1: GattDeviceState = GattDeviceState(),
-    val powerMeter2: GattDeviceState = GattDeviceState())
+    val powerMeter2: GattDeviceState = GattDeviceState(),
+    val ergAssist: ErgAssistState = ErgAssistState())
 
 /** Navigation/platform actions stay supplied by the shell/Activity. */
 class RideNavigationActions(val start: () -> Unit, val appSettings: () -> Unit,
@@ -45,5 +46,10 @@ internal fun RideRoute(state: RideUiState, devices: DevicesViewModel, erg: ErgTa
         liveTrend = trend, simulatedRoute = simulatedRoute, streetViewState = streetView,
         routeTileLoader = loadRouteTile, powerMeter1 = state.powerMeter1, powerMeter2 = state.powerMeter2,
         stravaSegments = stravaSegments, stravaSegmentsError = stravaSegmentsError,
-        onRetryStravaSegments = retryStravaSegments)
+        onRetryStravaSegments = retryStravaSegments,
+        ergAssist = state.ergAssist,
+        armSmartErg = devices::armSmartErg,
+        armHeartRateLock = devices::armHeartRateLock,
+        disarmErgAssist = devices::disarmErgAssist,
+        stopErgAssist = devices::stopErgAssist)
 }

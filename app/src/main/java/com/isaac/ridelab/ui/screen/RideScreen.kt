@@ -165,6 +165,11 @@ fun RideScreen(
     stravaSegments: List<StravaRouteSegment> = emptyList(),
     stravaSegmentsError: SimulatedRouteFailure? = null,
     onRetryStravaSegments: () -> Unit = {},
+    ergAssist: ErgAssistState = ErgAssistState(),
+    armSmartErg: (SmartErgIntent, Int) -> Unit = { _, _ -> },
+    armHeartRateLock: (Int, Int) -> Unit = { _, _ -> },
+    disarmErgAssist: () -> Unit = {},
+    stopErgAssist: () -> Unit = {},
 ) {
     var now by remember {
         mutableLongStateOf(SystemClock.elapsedRealtime())
@@ -364,6 +369,24 @@ fun RideScreen(
             com.isaac.ridelab.ui.ride.LiveRideCharts(liveTrend)
             Spacer(Modifier.height(12.dp))
 
+            /* ---------- Smart assist / HR lock: free rides only ---------- */
+            val freeRide = simulatedRoute == null && ride.simulatedRoute == null && workout.definition == null
+            if (freeRide && ride.phase != RidePhase.STOPPING) {
+                ErgAssistControls(
+                    state = ergAssist,
+                    trainer = trainer,
+                    heartRate = hr,
+                    ftpWatts = ftp.ftp,
+                    manualTargetWatts = ergTarget.target,
+                    prestart = ride.phase == RidePhase.IDLE,
+                    onArmSmart = armSmartErg,
+                    onArmHeartRateLock = armHeartRateLock,
+                    onDisarm = disarmErgAssist,
+                    onStop = stopErgAssist,
+                )
+                Spacer(Modifier.height(10.dp))
+            }
+
             /* ---------- ERG (absent entirely in simulated-route mode) ---------- */
             if (simulatedRoute == null) {
                 if (workout.definition != null && !splitLayout) {
@@ -382,7 +405,8 @@ fun RideScreen(
                     preference = ergTarget,
                     edit = editTarget,
                     rememberApplied = rememberApplied,
-                    send = send
+                    send = send,
+                    locked = ergAssist.mode != ErgAssistMode.OFF
                 )
             }
 
@@ -694,7 +718,8 @@ internal fun ErgControls(
     preference: ErgTargetUi = ErgTargetUi(target = trainer.lastRequestedTarget ?: 100, loaded = true, profile = trainer.capabilities.powerRange),
     edit: (Int) -> Unit = {},
     rememberApplied: (Int) -> Unit = {},
-    send: (Int) -> Unit
+    locked: Boolean = false,
+    send: (Int) -> Unit,
 ) {
     val state = trainer.control
     val profile = state.capabilities.powerRange
@@ -704,7 +729,7 @@ internal fun ErgControls(
     var input by rememberSaveable(trainer.device?.address) { mutableStateOf("") }
     val ready = preference.loaded && preference.address == trainer.device?.address &&
         profile != null && preference.profile == profile
-    val enabled = ready && trainer.connection.readyForRide() && state.canSend && profile?.accepts(target) == true
+    val enabled = !locked && ready && trainer.connection.readyForRide() && state.canSend && profile?.accepts(target) == true
     if (dialog) {
         val valid = profile?.let { parseErgTarget(input, it) }
         AlertDialog(onDismissRequest = { dialog = false },
@@ -746,11 +771,11 @@ internal fun ErgControls(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         FilledTonalIconButton(
                             onClick = { view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK); profile?.let { edit(adjustedErgTarget(target, -5, it)) } },
-                            enabled = ready && target > (profile?.minErgWatts ?: 0), modifier = Modifier.size(48.dp)
+                            enabled = !locked && ready && target > (profile?.minErgWatts ?: 0), modifier = Modifier.size(48.dp)
                         ) { Icon(Icons.Rounded.Remove, contentDescription = stringResource(R.string.fec_minus)) }
                         Surface(
                             onClick = { input = target.toString(); dialog = true },
-                            enabled = ready,
+                            enabled = !locked && ready,
                             modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                             shape = RoundedCornerShape(14.dp),
                             color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.6f),
@@ -772,7 +797,7 @@ internal fun ErgControls(
                         }
                         FilledTonalIconButton(
                             onClick = { view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK); profile?.let { edit(adjustedErgTarget(target, 5, it)) } },
-                            enabled = ready && target < (profile?.maxErgWatts ?: 0), modifier = Modifier.size(48.dp)
+                            enabled = !locked && ready && target < (profile?.maxErgWatts ?: 0), modifier = Modifier.size(48.dp)
                         ) { Icon(Icons.Rounded.Add, contentDescription = stringResource(R.string.fec_plus)) }
                         if (inline) applyButton(Modifier.widthIn(min = 84.dp))
                     }

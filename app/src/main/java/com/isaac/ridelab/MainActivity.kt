@@ -145,6 +145,7 @@ class MainActivity : ComponentActivity() {
                     startSimulatedRoute = ::onStartSimulatedRoute,
                     startWorkoutByKey = ::onStartWorkoutKey,
                     workoutLibrary = workoutLibrary,
+                    cyclingClawModel = cyclingClaw,
                     cyclingClawContent = {
                         com.isaac.ridelab.ui.cyclingclaw.CyclingClawRoute(
                             cyclingClaw, routeModel, onProfileSynced = ftp::refresh

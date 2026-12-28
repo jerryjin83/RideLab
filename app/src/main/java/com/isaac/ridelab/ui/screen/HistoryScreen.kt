@@ -79,7 +79,7 @@ fun HistoryScreen(
     onExport: (Long, Long) -> Unit = { _, _ -> },
     backupControls: @Composable () -> Unit = {},
     stravaUpload: StravaUploadState = StravaUploadState(),
-    onUploadStrava: (Long) -> Unit = {},
+    onUploadStrava: (Long, Boolean) -> Unit = { _, _ -> },
     onDismissStravaUploadNotice: () -> Unit = {},
     intervalsUpload: IntervalsUploadState = IntervalsUploadState(),
     onUploadIntervals: (Long) -> Unit = {},
@@ -93,6 +93,9 @@ fun HistoryScreen(
     var pendingDelete by rememberSaveable { mutableStateOf<Long?>(null) }
     var deleteFailed by rememberSaveable { mutableStateOf(false) }
     var selectedId by rememberSaveable { mutableStateOf<Long?>(null) }
+    // Per-upload choice: default to Strava VirtualRide, but let the rider send a
+    // regular Ride without changing the recorded data or the interval upload.
+    var stravaVirtualRide by rememberSaveable { mutableStateOf(true) }
     var selectedYear by rememberSaveable { mutableStateOf<Int?>(null) }
     var selectedMonth by rememberSaveable { mutableStateOf<Int?>(null) }
     val zone = ZoneId.systemDefault()
@@ -283,8 +286,31 @@ fun HistoryScreen(
                                             val uploadBusy = stravaUpload.uploadingRideId != null ||
                                                 intervalsUpload.uploadingRideId != null
                                             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                                ) {
+                                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                                        Text(
+                                                            stringResource(R.string.strava_virtual_ride),
+                                                            style = MaterialTheme.typography.titleSmall,
+                                                            fontWeight = FontWeight.Medium,
+                                                        )
+                                                        Text(
+                                                            stringResource(R.string.strava_virtual_ride_hint),
+                                                            style = MaterialTheme.typography.bodySmall,
+                                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        )
+                                                    }
+                                                    Switch(
+                                                        checked = stravaVirtualRide,
+                                                        onCheckedChange = { stravaVirtualRide = it },
+                                                        enabled = !uploadBusy && !deleting && !exporting,
+                                                    )
+                                                }
                                                 FilledTonalButton(
-                                                    onClick = { onUploadStrava(ride.id) },
+                                                    onClick = { onUploadStrava(ride.id, stravaVirtualRide) },
                                                     enabled = !uploadBusy && !deleting && !exporting,
                                                     modifier = Modifier.fillMaxWidth()
                                                 ) {
@@ -410,6 +436,12 @@ fun HistoryScreen(
                                 }
                             }
 
+                            if (ride.isCourseTraining()) {
+                                item(key = "course-training-structure-$currentSelectedId") {
+                                    HistoryWorkoutStructureCard(ride)
+                                }
+                            }
+
                             when {
                                 detail?.failed == true -> item {
                                     ErrorView(R.string.chart_failed, { onLoadCharts(currentSelectedId) }, R.string.history_retry)
@@ -523,6 +555,13 @@ private fun HistoryRideRow(entry: com.isaac.ridelab.data.model.RideHistoryEntry,
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
+        }
+        if (entry.session.isCourseTraining()) {
+            Spacer(Modifier.height(6.dp))
+            Text(stringResource(R.string.history_course_training),
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.primary)
         }
         Spacer(Modifier.height(8.dp))
         Text(duration, style = MaterialTheme.typography.headlineSmall.copy(fontFeatureSettings = "tnum"),

@@ -37,6 +37,7 @@ internal fun SettingsDestination(ui: SettingsUiState, actions: SettingsActions, 
     val save = actions.saveFtp
     val saveWeight = actions.saveWeight
     val language = actions.language
+    var showRawData by rememberSaveable { mutableStateOf(false) }
     var editLanguage by rememberSaveable { mutableStateOf(false) }
     var editAppearance by rememberSaveable { mutableStateOf(false) }
     var editSampling by rememberSaveable { mutableStateOf(false) }
@@ -94,6 +95,11 @@ internal fun SettingsDestination(ui: SettingsUiState, actions: SettingsActions, 
         ThemeMode.SYSTEM -> R.string.theme_mode_system
     })
 
+    if (showRawData) {
+        RawDataScreen(onBack = { showRawData = false }, modifier = modifier)
+        return
+    }
+
     Scaffold(
         modifier = modifier.fillMaxSize(),
         containerColor = MaterialTheme.colorScheme.background,
@@ -130,6 +136,12 @@ internal fun SettingsDestination(ui: SettingsUiState, actions: SettingsActions, 
                     HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.onSurface.copy(alpha = .08f))
                     SettingRow(stringResource(R.string.ui_language), stringResource(languageTitle(ui.language)),
                         { editLanguage = true })
+                }
+            }
+            item {
+                SettingsSection(R.string.diagnostics_section_title, padded = false) {
+                    SettingRow(stringResource(R.string.raw_data_row_title),
+                        stringResource(R.string.raw_data_open), { showRawData = true })
                 }
             }
             item {

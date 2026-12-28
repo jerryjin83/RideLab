@@ -11,7 +11,9 @@ import com.isaac.ridelab.cyclingclaw.CyclingClawClient
 import com.isaac.ridelab.cyclingclaw.CyclingClawCourse
 import com.isaac.ridelab.cyclingclaw.CyclingClawEndpointPolicy
 import com.isaac.ridelab.cyclingclaw.CyclingClawError
+import com.isaac.ridelab.cyclingclaw.canStartOn
 import com.isaac.ridelab.cyclingclaw.CyclingClawResult
+import com.isaac.ridelab.data.model.StoredRideStatus
 import com.isaac.ridelab.data.repository.WorkoutImportResult
 import com.isaac.ridelab.workout.WorkoutSource
 import com.isaac.ridelab.workout.ZwoParseError
@@ -23,6 +25,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayInputStream
+import java.time.LocalDate
 
 sealed interface CyclingClawNotice {
     data class Imported(val name: String) : CyclingClawNotice
@@ -42,6 +45,10 @@ data class CyclingClawUiState(
     val coursesLoaded: Boolean = false,
     val courses: List<CyclingClawCourse> = emptyList(),
     val importingCourseId: String? = null,
+    val deletingCourseId: String? = null,
+    val startingCourseId: String? = null,
+    /** Set after a today's calendar workout was downloaded and is ready to start. */
+    val calendarStartKey: String? = null,
     val profileSyncing: Boolean = false,
     val profileRevision: Int = 0,
     val notice: CyclingClawNotice? = null
@@ -130,6 +137,7 @@ class CyclingClawViewModel(application: Application) : AndroidViewModel(applicat
     fun logout() {
         val current = account ?: return
         if (mutableState.value.busy || mutableState.value.importingCourseId != null ||
+            mutableState.value.deletingCourseId != null || mutableState.value.startingCourseId != null ||
             mutableState.value.profileSyncing) return
         val cleared = current.copy(token = "")
         account = cleared
@@ -138,14 +146,129 @@ class CyclingClawViewModel(application: Application) : AndroidViewModel(applicat
             mutableState.update {
                 it.copy(
                     signedIn = false, courses = emptyList(), coursesLoaded = false,
+                    deletingCourseId = null, startingCourseId = null, calendarStartKey = null,
                     profileSyncing = false, notice = null
                 )
             }
         }
     }
 
-    fun refreshCourses() {
-        loadCourses()
+    fun refreshCourses(reportFailure: Boolean = true) {
+        loadCourses(reportFailure = reportFailure)
+    }
+
+    /** Delete one calendar event; the permanent CyclingClaw course library is unaffected. */
+    fun deleteCourse(course: CyclingClawCourse) {
+        val current = account ?: return
+        val state = mutableState.value
+        if (current.token.isBlank() || state.busy || state.importingCourseId != null ||
+            state.deletingCourseId != null || state.startingCourseId != null) return
+        mutableState.update { it.copy(deletingCourseId = course.id, notice = null) }
+        viewModelScope.launch {
+            when (val result = client.deleteTrainingEvent(
+                current.serverUrl, current.token, course.id, current.allowLocalHttp
+            )) {
+                is CyclingClawResult.Success -> mutableState.update {
+                    it.copy(deletingCourseId = null, courses = it.courses.filterNot { c -> c.id == course.id })
+                }
+                is CyclingClawResult.Failure -> if (result.error == CyclingClawError.UNAUTHORIZED) {
+                    expireSession(result.detail)
+                } else {
+                    mutableState.update {
+                        it.copy(deletingCourseId = null,
+                            notice = CyclingClawNotice.Failure(result.error, result.detail))
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * Download today's scheduled ZWO into an ephemeral course, not the permanent
+     * library. AppShell observes [CyclingClawUiState.calendarStartKey] and starts it.
+     */
+    fun startCalendarCourse(course: CyclingClawCourse, today: LocalDate = LocalDate.now()) {
+        val current = account ?: return
+        val state = mutableState.value
+        if (current.token.isBlank() || !course.canStartOn(today) || state.busy ||
+            state.importingCourseId != null || state.deletingCourseId != null ||
+            state.startingCourseId != null) return
+        mutableState.update { it.copy(startingCourseId = course.id, notice = null) }
+        viewModelScope.launch {
+            when (val result = client.downloadWorkout(
+                current.serverUrl, current.token, course.id, current.allowLocalHttp
+            )) {
+                is CyclingClawResult.Success -> {
+                    val imported = withContext(Dispatchers.IO) {
+                        repository.importCalendarWorkout(
+                            ByteArrayInputStream(result.value), course.name + ".zwo", course.id
+                        )
+                    }
+                    mutableState.update {
+                        it.copy(
+                            startingCourseId = null,
+                            calendarStartKey = (imported as? WorkoutImportResult.Imported)?.definition?.key,
+                            notice = when (imported) {
+                                is WorkoutImportResult.Imported -> null
+                                is WorkoutImportResult.ParseFailed -> CyclingClawNotice.ImportFailed(imported.error)
+                                WorkoutImportResult.IoFailed -> CyclingClawNotice.ImportFailed(null)
+                            }
+                        )
+                    }
+                }
+                is CyclingClawResult.Failure -> if (result.error == CyclingClawError.UNAUTHORIZED) {
+                    expireSession(result.detail)
+                } else {
+                    mutableState.update {
+                        it.copy(startingCourseId = null,
+                            notice = CyclingClawNotice.Failure(result.error, result.detail))
+                    }
+                }
+            }
+        }
+    }
+
+    fun consumeCalendarStart() {
+        mutableState.update { it.copy(calendarStartKey = null) }
+    }
+
+    /**
+     * Called after a ride session ends. Only a successfully COMPLETED ride linked
+     * to a today's calendar event marks that event complete.
+     */
+    fun onCalendarRideFinished(sessionId: Long) {
+        viewModelScope.launch {
+            val session = withContext(Dispatchers.IO) {
+                runCatching { app.rideRepository.analyticsSession(sessionId) }.getOrNull()
+            } ?: return@launch
+            val eventId = session.calendarEventId ?: return@launch
+            if (session.status != StoredRideStatus.COMPLETED) return@launch
+            val current = account ?: return@launch
+            if (current.token.isBlank()) return@launch
+            if (mutableState.value.courses.firstOrNull { it.id == eventId }?.completed == true) {
+                app.workoutRepository.clearCalendarWorkout()
+                return@launch
+            }
+            when (val result = client.markTrainingEventCompleted(
+                current.serverUrl, current.token, eventId, current.allowLocalHttp
+            )) {
+                is CyclingClawResult.Success -> {
+                    mutableState.update { state ->
+                        state.copy(courses = state.courses.map {
+                            if (it.id == eventId) it.copy(completed = true) else it
+                        })
+                    }
+                    app.workoutRepository.clearCalendarWorkout()
+                }
+                is CyclingClawResult.Failure -> if (result.error == CyclingClawError.UNAUTHORIZED) {
+                    expireSession(result.detail)
+                } else {
+                    mutableState.update {
+                        it.copy(notice = CyclingClawNotice.Failure(result.error, result.detail))
+                    }
+                }
+            }
+        }
     }
 
     /** Explicitly copy CyclingClaw's FTP and body weight into RideLab's existing settings. */
@@ -165,6 +288,7 @@ class CyclingClawViewModel(application: Application) : AndroidViewModel(applicat
                 val profile = result.value
                 val ftp = profile.ftp?.takeIf { TrainingAnalytics.validFtp(it) }
                 val weight = profile.weightKg?.takeIf { BodyWeight.valid(it) }
+                val maxHeartRate = profile.maxHeartRate?.takeIf { it in 80..230 }
                 var appliedFtp: Int? = null
                 var appliedWeight: Double? = null
                 var storageFailed = false
@@ -174,6 +298,10 @@ class CyclingClawViewModel(application: Application) : AndroidViewModel(applicat
                 }
                 if (weight != null) {
                     if (runCatching { app.weightSettings.save(weight) }.isSuccess) appliedWeight = weight
+                    else storageFailed = true
+                }
+                if (maxHeartRate != null) {
+                    if (runCatching { app.smartErgSettings.saveMaxHeartRate(maxHeartRate) }.isSuccess) Unit
                     else storageFailed = true
                 }
                 mutableState.update {
@@ -208,9 +336,11 @@ class CyclingClawViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
 
-    private fun loadCourses(extraNotice: CyclingClawNotice? = null) {
+    private fun loadCourses(extraNotice: CyclingClawNotice? = null, reportFailure: Boolean = true) {
         val current = account ?: return
-        if (current.token.isBlank() || mutableState.value.busy) return
+        val currentState = mutableState.value
+        if (current.token.isBlank() || currentState.busy || currentState.deletingCourseId != null ||
+            currentState.startingCourseId != null) return
         mutableState.update { it.copy(busy = true) }
         viewModelScope.launch {
             when (val result = client.listCourses(current.serverUrl, current.token, current.allowLocalHttp)) {
@@ -227,7 +357,8 @@ class CyclingClawViewModel(application: Application) : AndroidViewModel(applicat
                         mutableState.update {
                             it.copy(
                                 busy = false,
-                                notice = CyclingClawNotice.Failure(result.error, result.detail)
+                                notice = if (reportFailure)
+                                    CyclingClawNotice.Failure(result.error, result.detail) else it.notice
                             )
                         }
                     }
@@ -289,7 +420,8 @@ class CyclingClawViewModel(application: Application) : AndroidViewModel(applicat
         mutableState.update {
             it.copy(
                 signedIn = false, busy = false, courses = emptyList(), coursesLoaded = false,
-                importingCourseId = null, profileSyncing = false,
+                importingCourseId = null, deletingCourseId = null, startingCourseId = null,
+                calendarStartKey = null, profileSyncing = false,
                 notice = CyclingClawNotice.Failure(CyclingClawError.UNAUTHORIZED, detail)
             )
         }

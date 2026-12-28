@@ -142,12 +142,14 @@ Derived metrics must not replace raw samples.
 
 ## Trainer control
 
-Requested compatibility Phase 3 adds manual FTMS target power via actual feature/range
-discovery, CP indications and Request Control. FE-C remains preferred when both layouts
-exist; only the recognized X2 MAX profile retains automatic workouts and 50–2000 W.
-Unverified FE-C is manual 50–200 W; FTMS uses its reported range and stays manual-only.
-Missing valid FTMS ranges disable ERG, retaining measurements. Both callers share the
-service-owned control path. FTMS hardware verification is pending; see TRAINER_COMPATIBILITY.md.
+Requested compatibility Phase 3 adds FTMS target power via actual feature/range discovery,
+CP indications and Request Control. FE-C remains preferred when both layouts exist.
+A complete FE-C layout permits ERG (including automatic workouts) within the generic
+conservative 50–200 W profile; the verified X2 MAX adapter raises that range to 50–2000 W.
+FTMS uses its valid device-reported range and, when its Power Target feature and full
+characteristic contract are present, automatically permits ERG workouts. Missing valid
+FTMS ranges disable ERG while retaining measurements. Both callers share the service-owned
+control path. See TRAINER_COMPATIBILITY.md.
 
 Implemented control:
 

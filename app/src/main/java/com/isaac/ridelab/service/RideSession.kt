@@ -111,14 +111,26 @@ class RideSession(private val disconnectAll: () -> Unit) {
     }
 }
 
-/** One automatic attempt per role per ride. Only explicit selection/new ride resets it. */
-class ReconnectBudget {
-    private var used = false
-    fun reset() { used = false }
-    fun take(active: Boolean, failure: GattFailure?): Boolean {
-        if (!active || used || failure !in setOf(GattFailure.CONNECTION_LOST, GattFailure.TIMEOUT,
-                GattFailure.CONNECT_FAILED, GattFailure.BLUETOOTH_UNAVAILABLE)) return false
-        used = true
-        return true
+/** Backoff schedule for automatic recovery while a ride is ongoing. Resets after success or a new selection. */
+class ReconnectBackoff(
+    private val delaysMs: LongArray = longArrayOf(3_000, 5_000, 10_000, 20_000, 30_000),
+) {
+    private var attempts = 0
+
+    fun reset() { attempts = 0 }
+
+    /** Null means no retry for an inactive ride or a non-transient GATT failure. */
+    fun nextDelayMs(active: Boolean, failure: GattFailure?): Long? {
+        if (!active || failure !in RETRYABLE) return null
+        val delay = delaysMs[minOf(attempts, delaysMs.lastIndex)]
+        attempts += 1
+        return delay
+    }
+
+    companion object {
+        val RETRYABLE = setOf(
+            GattFailure.CONNECTION_LOST, GattFailure.TIMEOUT,
+            GattFailure.CONNECT_FAILED, GattFailure.BLUETOOTH_UNAVAILABLE,
+        )
     }
 }

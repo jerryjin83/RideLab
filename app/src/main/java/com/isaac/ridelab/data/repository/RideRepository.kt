@@ -15,6 +15,8 @@ interface RideRepository {
     suspend fun start(session: RideSession): Long
     suspend fun append(sample: RideSample)
     suspend fun finish(id: Long, finalSample: RideSample?, end: Long, duration: Long, status: StoredRideStatus, target: Int?)
+    suspend fun updateWorkoutDescription(id: Long, description: String)
+    suspend fun updateWorkoutStructure(id: Long, structure: String)
 }
 
 class RoomRideRepository(private val dao: RideDao, private val currentFtp: suspend () -> Int?, private val currentWeight: suspend () -> Double?) : RideRepository {
@@ -46,4 +48,8 @@ class RoomRideRepository(private val dao: RideDao, private val currentFtp: suspe
     override suspend fun append(sample: RideSample) = dao.append(sample)
     override suspend fun finish(id: Long, finalSample: RideSample?, end: Long, duration: Long, status: StoredRideStatus, target: Int?) =
         dao.finish(id, finalSample, end, duration, status, target)
+    override suspend fun updateWorkoutDescription(id: Long, description: String) =
+        dao.updateWorkoutDescription(id, description)
+    override suspend fun updateWorkoutStructure(id: Long, structure: String) =
+        dao.updateWorkoutStructure(id, structure)
 }

@@ -19,7 +19,7 @@ object RideBackup {
         require(rides.size <= 100_000 && rides.sumOf { it.samples.size.toLong() } <= 2_000_000)
         val bytes = ByteArrayOutputStream()
         DataOutputStream(bytes).use { out ->
-            out.writeUTF("RideLab history"); out.writeInt(6); out.writeInt(rides.size)
+            out.writeUTF("RideLab history"); out.writeInt(9); out.writeInt(rides.size)
             rides.forEach { ride ->
                 validate(ride)
                 val s = ride.session
@@ -33,6 +33,9 @@ object RideBackup {
                 out.doubleOrNull(s.simulationBikeWeightKg)
                 out.doubleOrNull(s.simulationTirePressurePsi)
                 out.doubleOrNull(s.simulationCdaM2)
+                out.string(s.workoutDescription)
+                out.string(s.calendarEventId)
+                out.string(s.workoutStructureJson)
                 out.writeInt(ride.samples.size)
                 ride.samples.forEach { p ->
                     out.writeLong(p.timestampEpochMillis); out.writeLong(p.elapsedMillis)
@@ -66,7 +69,7 @@ object RideBackup {
         require(MessageDigest.isEqual(digest(data), bytes.copyOfRange(data.size, bytes.size)))
         return DataInputStream(ByteArrayInputStream(data)).use { reader ->
             require(reader.readUTF() == "RideLab history")
-            val format = reader.readInt().also { require(it in 1..6) }
+            val format = reader.readInt().also { require(it in 1..9) }
             val count = reader.readInt().also { require(it in 0..100_000) }
             var total = 0L
             val rides = List(count) {
@@ -83,6 +86,9 @@ object RideBackup {
                     simulationTirePressurePsi = if (format >= 3) reader.doubleOrNull() else null,
                     simulationCdaM2 = if (format >= 6) reader.doubleOrNull()
                     else VirtualDistanceCalculator.LEGACY_CDA_M2,
+                    workoutDescription = if (format >= 7) reader.string() else null,
+                    calendarEventId = if (format >= 8) reader.string() else null,
+                    workoutStructureJson = if (format >= 9) reader.string() else null,
                     activeSlot = null)
                 val samplesCount = reader.readInt().also {
                     require(it >= 0); total += it; require(total <= 2_000_000)
@@ -119,6 +125,9 @@ object RideBackup {
             VirtualDistanceCalculator.validTirePressurePsi(s.simulationTirePressurePsi) != null)
         require(s.simulationCdaM2 == null ||
             VirtualDistanceCalculator.validCdaM2(s.simulationCdaM2) != null)
+        require(s.workoutDescription == null || s.workoutDescription.isNotBlank())
+        require(s.calendarEventId == null || s.calendarEventId.isNotBlank())
+        require(s.workoutStructureJson == null || s.workoutStructureJson.isNotBlank())
         var previous = -1L
         ride.samples.forEach {
             require(it.elapsedMillis > previous && it.elapsedMillis <= s.durationMillis)

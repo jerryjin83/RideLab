@@ -52,6 +52,10 @@ abstract class RideDao {
     @Insert abstract suspend fun insertSession(session: RideSession): Long
     @Insert abstract suspend fun insertSample(sample: RideSample)
     @Query("SELECT * FROM ride_sessions WHERE id = :id") abstract suspend fun session(id: Long): RideSession?
+    @Query("UPDATE ride_sessions SET workoutDescription = :description WHERE id = :id")
+    abstract suspend fun updateWorkoutDescription(id: Long, description: String)
+    @Query("UPDATE ride_sessions SET workoutStructureJson = :structure WHERE id = :id")
+    abstract suspend fun updateWorkoutStructure(id: Long, structure: String)
     @Query("SELECT * FROM ride_sessions WHERE status = 'ACTIVE' ORDER BY startTimeEpochMillis DESC, id DESC LIMIT 1")
     abstract suspend fun activeSession(): RideSession?
     @Query("SELECT * FROM ride_samples WHERE sessionId = :id ORDER BY elapsedMillis") abstract suspend fun samples(id: Long): List<RideSample>

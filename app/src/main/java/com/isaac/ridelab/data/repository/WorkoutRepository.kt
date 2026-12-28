@@ -31,6 +31,8 @@ class WorkoutRepository(private val storageDir: File) {
     private val lock = Any()
     private val mutableWorkouts = MutableStateFlow<List<WorkoutDefinition>>(BuiltInWorkouts.all)
     val workouts: StateFlow<List<WorkoutDefinition>> = mutableWorkouts.asStateFlow()
+    /** Calendar-selected course, valid only for its ride; deliberately absent from [workouts]. */
+    private var calendarWorkout: WorkoutDefinition? = null
 
     init {
         reload()
@@ -44,7 +46,36 @@ class WorkoutRepository(private val storageDir: File) {
     }
 
     fun find(key: String): WorkoutDefinition? =
-        BuiltInWorkouts.findByKey(key) ?: mutableWorkouts.value.firstOrNull { it.key == key }
+        BuiltInWorkouts.findByKey(key)
+            ?: calendarWorkout?.takeIf { it.key == key }
+            ?: mutableWorkouts.value.firstOrNull { it.key == key }
+
+    /** Parse a today's-calendar course without adding it to the persistent library. */
+    fun importCalendarWorkout(input: InputStream, displayName: String?, eventId: String): WorkoutImportResult {
+        require(CALENDAR_EVENT_ID.matches(eventId))
+        val raw = try { readBounded(input, ZwoParser.MAX_BYTES + 1) }
+        catch (e: Exception) {
+            runCatching { Log.e("RideLabWorkout", "Failed to read calendar .zwo stream", e) }
+            return WorkoutImportResult.IoFailed
+        }
+        if (raw.size > ZwoParser.MAX_BYTES) return WorkoutImportResult.ParseFailed(ZwoParseError.FILE_TOO_LARGE)
+        val key = calendarKey(eventId)
+        val parsed = ZwoParser.parse(raw, key = key, fallbackName = displayName)
+        if (parsed is ZwoParseResult.Failure) return WorkoutImportResult.ParseFailed(parsed.error)
+        val definition = (parsed as ZwoParseResult.Success).definition.copy(source = WorkoutSource.CYCLINGCLAW)
+        synchronized(lock) { calendarWorkout = definition }
+        return WorkoutImportResult.Imported(definition)
+    }
+
+    fun calendarEventIdFor(key: String): String? =
+        key.removePrefix(CALENDAR_KEY_PREFIX)
+            .takeIf { key.startsWith(CALENDAR_KEY_PREFIX) && CALENDAR_EVENT_ID.matches(it) }
+
+    fun clearCalendarWorkout(key: String? = null) {
+        synchronized(lock) {
+            if (key == null || calendarWorkout?.key == key) calendarWorkout = null
+        }
+    }
 
     fun importZwo(
         input: InputStream,
@@ -142,7 +173,10 @@ class WorkoutRepository(private val storageDir: File) {
         private const val IMPORTED_PREFIX = "zwo:"
         // Prefix on the file id is how source survives reload without a schema change.
         private const val CYCLINGCLAW_ID_PREFIX = "cyclingclaw_"
+        private const val CALENDAR_KEY_PREFIX = "calendar:"
         private val SAFE_ID = Regex("^[a-zA-Z0-9_-]{1,64}$")
+        private val CALENDAR_EVENT_ID = Regex("^[A-Za-z0-9_-]{1,128}$")
+        private fun calendarKey(eventId: String) = "$CALENDAR_KEY_PREFIX$eventId"
 
         fun keyForImportedId(id: String): String = "$IMPORTED_PREFIX$id"
         fun importedIdFromKey(key: String): String? =

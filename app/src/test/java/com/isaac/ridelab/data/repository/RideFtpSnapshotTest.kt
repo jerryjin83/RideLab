@@ -23,6 +23,12 @@ class RideFtpSnapshotTest {
             return 1
         }
         override suspend fun session(id: Long) = sessions[id]
+        override suspend fun updateWorkoutDescription(id: Long, description: String) {
+            sessions[id] = sessions.getValue(id).copy(workoutDescription = description)
+        }
+        override suspend fun updateWorkoutStructure(id: Long, structure: String) {
+            sessions[id] = sessions.getValue(id).copy(workoutStructureJson = structure)
+        }
         override suspend fun activeSession() = sessions.values
             .filter { it.status == StoredRideStatus.ACTIVE }
             .maxWithOrNull(compareBy<RideSession> { it.startTimeEpochMillis }.thenBy { it.id })

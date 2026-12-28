@@ -1,5 +1,6 @@
 package com.isaac.ridelab.ble.ftms
 
+import com.isaac.ridelab.ble.diagnostics.DeviceDiagnosticsLog
 import android.annotation.SuppressLint
 import android.bluetooth.*
 import android.os.Build
@@ -23,6 +24,7 @@ class FtmsGattControl(
     private val capabilities: (TrainerCapabilities) -> Unit,
     private val finished: () -> Unit,
     private val transportTimeout: () -> Unit,
+    private val diagnosticRole: String = "trainer",
 ) {
     private val service = gatt.getService(BleUuids.FITNESS_MACHINE)
     private val attTimeout = Runnable { queue.timeout() }
@@ -36,6 +38,7 @@ class FtmsGattControl(
         { handler.postDelayed(procedureTimeout, FtmsControlProtocol.TIMEOUT_MS) },
         { handler.removeCallbacks(procedureTimeout) }, {
             Log.i(TAG, "FTMS control status=${it.status} authorized=${it.authorized} requested=${it.requestedWatts} accepted=${it.acceptedWatts} issue=${it.issue} result=${it.resultCode}")
+            diag("control status=${it.status} authorized=${it.authorized} requested=${it.requestedWatts} accepted=${it.acceptedWatts} issue=${it.issue} result=${it.resultCode} simulation=${it.simulationActive} grade=${it.acceptedGradeHundredths}")
             publish(it)
         })
     private var feature: ByteArray? = null
@@ -43,13 +46,18 @@ class FtmsGattControl(
     private var closed = false
     private data class Key(val kind: String, val uuid: UUID)
 
-    fun start(name: String?, services: List<GattServiceInfo>, requiredProtocol: ControlProtocol?) {
+    private fun diag(message: String) {
+        DeviceDiagnosticsLog.event("FTMS", "role=$diagnosticRole address=${gatt.device.address} $message")
+    }
+
+    fun start(name: String?, address: String?, services: List<GattServiceInfo>, requiredProtocol: ControlProtocol?) {
         read(FtmsControlProtocol.FEATURE) { feature = it
             read(FtmsControlProtocol.POWER_RANGE) rangeRead@{ range = it
-                val candidate = TrainerControlPolicy.select(name, services, feature, range)
+                val candidate = TrainerControlPolicy.select(name, services, feature, range, address)
                 val selected = TrainerControlPolicy.preserveProtocol(candidate, requiredProtocol)
                 if (selected != candidate) Log.w(TAG, "Protocol change blocked previous=$requiredProtocol discovered=${candidate.protocol}")
-                Log.i(TAG, "Trainer control selected=$selected feature=${hex(feature)} powerRange=${hex(range)}")
+                Log.i(TAG, "Trainer control selected=$selected adapter=${selected.adapterId} feature=${hex(feature)} powerRange=${hex(range)}")
+                diag("selected protocol=${selected.protocol} adapter=${selected.adapterId} feature=${hex(feature)} powerRange=${hex(range)}")
                 capabilities(selected)
                 if (selected.protocol != ControlProtocol.FTMS) { finished(); return@rangeRead }
                 subscribe(FtmsControlProtocol.CONTROL_POINT, indications = true) { cpOk ->
@@ -70,6 +78,7 @@ class FtmsGattControl(
             gatt.readCharacteristic(ch).also { Log.i(TAG, "FTMS read invoked uuid=$uuid started=$it") }
         } }) { status, bytes ->
             Log.i(TAG, "FTMS read uuid=$uuid status=$status raw=${hex(bytes)}")
+            diag("read uuid=$uuid status=$status raw=${hex(bytes)}")
             done(bytes?.takeIf { status == BluetoothGatt.GATT_SUCCESS })
         }
     }
@@ -85,16 +94,19 @@ class FtmsGattControl(
                 val result = if (Build.VERSION.SDK_INT >= 33) gatt.writeDescriptor(descriptor, bytes)
                 else { descriptor.value = bytes; if (gatt.writeDescriptor(descriptor)) 0 else -1 }
                 Log.i(TAG, "FTMS CCCD dispatch uuid=$uuid value=${hex(bytes)} result=$result")
+                diag("cccd dispatch uuid=$uuid value=${hex(bytes)} result=$result")
                 result == 0
             }
         } }) { status, _ ->
             Log.i(TAG, "FTMS CCCD uuid=$uuid indications=$indications status=$status")
+            diag("cccd uuid=$uuid indications=$indications status=$status")
             done(status == BluetoothGatt.GATT_SUCCESS)
         }
     }
     private fun writeControl(bytes: ByteArray): Boolean {
         val ch = service?.getCharacteristic(FtmsControlProtocol.CONTROL_POINT) ?: return false
         if (closed || !queue.idle) return false
+        DeviceDiagnosticsLog.packet(diagnosticRole, "OUT", gatt.device.address, ch.uuid.toString(), bytes)
         var dispatched = true
         queue.enqueue(Key("write", ch.uuid), { guarded {
             Log.i(TAG, "FTMS outgoing=${hex(bytes)} writeType=DEFAULT")
@@ -104,6 +116,7 @@ class FtmsGattControl(
             dispatched = result == 0; dispatched
         } }) { status, _ ->
             Log.i(TAG, "FTMS GATT write status=$status; transport only, awaiting matching indication")
+            diag("gatt write status=$status; transport only, awaiting matching indication")
             controller.onWrite(status)
         }
         return dispatched

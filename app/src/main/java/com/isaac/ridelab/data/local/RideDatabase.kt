@@ -5,10 +5,25 @@ import androidx.room.RoomDatabase
 import com.isaac.ridelab.data.model.RideSession
 import com.isaac.ridelab.data.model.RideSample
 
-@Database(entities = [RideSession::class, RideSample::class], version = 8, exportSchema = true)
+@Database(entities = [RideSession::class, RideSample::class], version = 11, exportSchema = true)
 abstract class RideDatabase : RoomDatabase() {
     abstract fun rides(): RideDao
     companion object {
+        val MIGRATION_10_11 = object : androidx.room.migration.Migration(10, 11) {
+            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE ride_sessions ADD COLUMN workoutStructureJson TEXT")
+            }
+        }
+        val MIGRATION_9_10 = object : androidx.room.migration.Migration(9, 10) {
+            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE ride_sessions ADD COLUMN calendarEventId TEXT")
+            }
+        }
+        val MIGRATION_8_9 = object : androidx.room.migration.Migration(8, 9) {
+            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE ride_sessions ADD COLUMN workoutDescription TEXT")
+            }
+        }
         val MIGRATION_7_8 = object : androidx.room.migration.Migration(7, 8) {
             override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE ride_sessions ADD COLUMN simulationCdaM2 REAL")

@@ -17,6 +17,7 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import androidx.core.content.ContextCompat
+import com.isaac.ridelab.ble.diagnostics.DeviceDiagnosticsLog
 import com.isaac.ridelab.data.model.DiscoveredDevice
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -105,6 +106,8 @@ class BleScanner(context: Context) {
                 return
             }
             callback = session
+            DeviceDiagnosticsLog.beginScan()
+            DeviceDiagnosticsLog.event("SCAN", "start mode=LOW_LATENCY timeoutMs=15000")
             mutableState.value = BleScanState(status = ScanStatus.SCANNING)
             // Unfiltered discovery retains devices whose advertisements omit service UUIDs.
             scanner!!.startScan(null, ScanSettings.Builder()
@@ -119,6 +122,7 @@ class BleScanner(context: Context) {
     private fun accept(result: ScanResult) {
         try {
             val address = result.device.address
+            DeviceDiagnosticsLog.recordScan(result)
             val previous = state.value.devices.find { it.address == address }
             val services = previous?.advertisedServices.orEmpty() +
                 result.scanRecord?.serviceUuids.orEmpty().map { it.uuid }
@@ -152,6 +156,7 @@ class BleScanner(context: Context) {
             if (active != null) scanner?.stopScan(active)
             if (state.value.status == ScanStatus.SCANNING) {
                 mutableState.value = mutableState.value.copy(status = ScanStatus.FINISHED)
+                DeviceDiagnosticsLog.event("SCAN", "stop status=FINISHED devices=${state.value.devices.size}")
             }
         } catch (error: RuntimeException) {
             Log.e(TAG, "Cannot stop BLE scan", error)

@@ -31,7 +31,8 @@ data class CyclingClawCourse(
     val type: String,
     val durationMinutes: Int?,
     val tss: Int?,
-    val distanceMeters: Double?
+    val distanceMeters: Double?,
+    val completed: Boolean = false,
 ) {
     val isCycling: Boolean
         get() {
@@ -39,13 +40,18 @@ data class CyclingClawCourse(
             return kind.isBlank() || "ride" in kind || "bike" in kind || "cycl" in kind
         }
 
-    val importable: Boolean get() = isCycling && description.isNotBlank()
+    /** Road rides, strength and stretching stay in CyclingClaw; RideLab only trains indoor courses. */
+    val isIndoorTrainerCourse: Boolean
+        get() = type.trim().lowercase() in setOf("indoorride", "virtualride")
+
+    val importable: Boolean get() = isIndoorTrainerCourse && description.isNotBlank()
 }
 
 /** The subset of CyclingClaw's profile that RideLab can actually store. */
 data class CyclingClawProfile(
     val ftp: Int?,
-    val weightKg: Double?
+    val weightKg: Double?,
+    val maxHeartRate: Int? = null
 )
 
 /** Result of POST /api/me/strava/upload. */

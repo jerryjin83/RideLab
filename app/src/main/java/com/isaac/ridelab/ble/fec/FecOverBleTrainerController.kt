@@ -1,5 +1,6 @@
 package com.isaac.ridelab.ble.fec
 
+import com.isaac.ridelab.ble.diagnostics.DeviceDiagnosticsLog
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothGatt
 import android.bluetooth.BluetoothGattCharacteristic
@@ -20,6 +21,7 @@ class FecOverBleTrainerController(
     private val handler: Handler,
     private val publish: (FecState) -> Unit,
     private val onTimeout: () -> Unit,
+    private val diagnosticRole: String = "trainer",
 ) {
     private var state = FecState()
     private var gatt: BluetoothGatt? = null
@@ -35,6 +37,10 @@ class FecOverBleTrainerController(
 
     private fun update(value: FecState) { state = value; publish(value) }
 
+    private fun diag(message: String) {
+        DeviceDiagnosticsLog.event("FEC", "role=$diagnosticRole address=${gatt?.device?.address} $message")
+    }
+
     fun detect(gatt: BluetoothGatt, services: List<GattServiceInfo>, profile: TrainerErgProfile) {
         reset()
         this.profile = profile
@@ -44,6 +50,8 @@ class FecOverBleTrainerController(
         notify = service?.getCharacteristic(FecProtocol.NOTIFY)
         write = service?.getCharacteristic(FecProtocol.WRITE)
         Log.i(TAG, "FE-C capability service=${capability.serviceFound} FEC2=${capability.notifyProperties?.toString(16)} CCCD=${capability.hasCccd} FEC3=${capability.writeProperties?.toString(16)} supported=${capability.supported}")
+        diag("capability service=${capability.serviceFound} notifyProps=${capability.notifyProperties?.toString(16)} " +
+            "cccd=${capability.hasCccd} writeProps=${capability.writeProperties?.toString(16)} supported=${capability.supported} profile=$profile")
         update(FecState(capability, if (capability.supported) FecStatus.WAITING else FecStatus.UNAVAILABLE))
     }
 
@@ -81,6 +89,7 @@ class FecOverBleTrainerController(
     fun sendTargetPower(requestedWatts: Int) {
         if (!state.canSend) {
             Log.w(TAG, "FE-C target rejected requestedWatts=$requestedWatts phase=${state.status}")
+            diag("target REJECTED requestedWatts=$requestedWatts phase=${state.status}")
             return
         }
         val session = gatt ?: return
@@ -91,6 +100,7 @@ class FecOverBleTrainerController(
         }
         val watts = requestedWatts
         val bytes = FecProtocol.targetPower(watts)
+        DeviceDiagnosticsLog.packet(diagnosticRole, "OUT", gatt?.device?.address, characteristic.uuid.toString(), bytes)
         // Prefer an ATT response when available. This confirms transport only, not ERG acceptance.
         val type = if (characteristic.properties and BluetoothGattCharacteristic.PROPERTY_WRITE != 0)
             BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT else BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
@@ -114,6 +124,7 @@ class FecOverBleTrainerController(
     fun sendTrackResistance(gradePercent: Double, crr: Double) {
         if (!state.canSend) {
             Log.w(TAG, "FE-C track resistance rejected phase=${state.status}")
+            diag("track resistance REJECTED phase=${state.status}")
             return
         }
         val session = gatt ?: return
@@ -121,6 +132,7 @@ class FecOverBleTrainerController(
         val grade = (if (gradePercent.isFinite()) gradePercent else 0.0).coerceIn(-200.0, 200.0)
         val gradeRaw = ((grade + 200.0) * 100.0).roundToInt().coerceIn(0, 39_999)
         val bytes = FecProtocol.trackResistance(grade, crr)
+        DeviceDiagnosticsLog.packet(diagnosticRole, "OUT", gatt?.device?.address, characteristic.uuid.toString(), bytes)
         val type = if (characteristic.properties and BluetoothGattCharacteristic.PROPERTY_WRITE != 0)
             BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT else BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
         update(state.copy(status = FecStatus.WRITING, lastGradeHundredths = gradeRaw,
@@ -143,6 +155,7 @@ class FecOverBleTrainerController(
         if (characteristic !== write || state.status != FecStatus.WRITING) return
         handler.removeCallbacks(timeout)
         Log.i(TAG, "FE-C FEC3 write completed status=$status targetWatts=${state.lastTargetWatts}; transport result only")
+        diag("FEC3 write completed status=$status targetWatts=${state.lastTargetWatts}")
         if (status != BluetoothGatt.GATT_SUCCESS) failure("FEC3 write failed", status)
         else {
             update(state.copy(statusCode = status))
@@ -161,6 +174,7 @@ class FecOverBleTrainerController(
         handler.removeCallbacks(timeout)
         pending = null
         Log.e(TAG, "FE-C failure $message status=$code", error)
+        diag("FAILURE $message status=$code")
         update(state.copy(status = FecStatus.FAILED, statusCode = code))
     }
 

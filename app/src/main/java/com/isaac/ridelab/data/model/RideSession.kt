@@ -30,5 +30,11 @@ data class RideSession(
     val simulatedRouteName: String? = null,
     /** CdA used for virtual speed, snapshotted at ride start. Null = legacy/default. */
     val simulationCdaM2: Double? = null,
+    /** Course name/steps/targets snapshot; uploaded as the Strava activity description. */
+    val workoutDescription: String? = null,
+    /** CyclingClaw calendar event that was started for this ride, if any. */
+    val calendarEventId: String? = null,
+    /** Versioned structured-step snapshot for the history course chart. */
+    val workoutStructureJson: String? = null,
 )
 

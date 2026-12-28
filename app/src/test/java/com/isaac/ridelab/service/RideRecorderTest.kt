@@ -178,6 +178,23 @@ class RideRecorderTest {
         assertEquals(id, repo.samples.last().sessionId)
     }
 
+
+    @Test fun diagnosticsCallbackMatchesEveryPersistedSampleIncludingBoundaries() = runBlocking {
+        val repo = MemoryRepository()
+        val observed = mutableListOf<List<Any?>>()
+        val recorder = RideRecorder(repo) { sessionId, _, elapsed, data ->
+            observed.add(listOf(sessionId, elapsed, data.trainerPowerWatts, data.targetPowerWatts))
+        }
+        val id = recorder.start(StoredSession(startTimeEpochMillis = 10_000), 100)
+        assertTrue(recorder.sample(LiveRideData(trainerPowerWatts = 100, targetPowerWatts = 100), 11_000, 1_100))
+        recorder.pause(11_500, 1_500)
+        recorder.complete(LiveRideData(trainerPowerWatts = 120, targetPowerWatts = 100), 12_000, 2_500)
+        val persisted = repo.samples.map {
+            listOf(id, it.elapsedMillis, it.trainerPowerWatts, it.targetPowerWatts)
+        }
+        assertEquals(persisted, observed)
+    }
+
     private class MemoryRepository : RideRepository {
         val sessions = mutableMapOf<Long, StoredSession>()
         val samples = mutableListOf<RideSample>()
@@ -202,6 +219,12 @@ class RideRecorderTest {
             val session = sessions.getValue(sample.sessionId)
             sessions[sample.sessionId] = session.copy(durationMillis = sample.elapsedMillis,
                 lastTargetPowerWatts = sample.targetPowerWatts ?: session.lastTargetPowerWatts)
+        }
+        override suspend fun updateWorkoutDescription(id: Long, description: String) {
+            sessions[id] = sessions.getValue(id).copy(workoutDescription = description)
+        }
+        override suspend fun updateWorkoutStructure(id: Long, structure: String) {
+            sessions[id] = sessions.getValue(id).copy(workoutStructureJson = structure)
         }
         override suspend fun finish(id: Long, finalSample: RideSample?, end: Long, duration: Long, status: StoredRideStatus, target: Int?) {
             if (failCompletion && status == StoredRideStatus.COMPLETED) error("Disk write failed")

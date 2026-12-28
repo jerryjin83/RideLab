@@ -13,7 +13,11 @@ import kotlinx.coroutines.withContext
  * Each insert is committed directly (no memory buffer). Cancellation cannot abandon
  * an in-flight commit whose result is needed by the finalizer.
  */
-class RideRecorder(private val repository: RideRepository) {
+class RideRecorder(
+    private val repository: RideRepository,
+    /** Called after a sample is durably appended; the service uses it for diagnostics. */
+    private val onSample: (sessionId: Long, epochMs: Long, elapsedMs: Long, data: LiveRideData) -> Unit = { _, _, _, _ -> },
+) {
     private val mutex = Mutex()
     private data class Active(val id: Long, val epoch: Long, val monotonic: Long,
         var lastElapsed: Long = -1, var lastEpoch: Long = epoch, var lastTarget: Int? = null)
@@ -60,6 +64,7 @@ class RideRecorder(private val repository: RideRepository) {
             // elapsed values; the recording loop owns the configured sampling cadence.
             if (current.lastElapsed >= 0 && elapsed <= current.lastElapsed) return@withContext false
             repository.append(data.sample(current.id, epochMs, elapsed))
+            onSample(current.id, epochMs, elapsed, data)
             current.lastElapsed = elapsed; current.lastEpoch = epochMs
             current.lastTarget = data.targetPowerWatts ?: current.lastTarget
             true
@@ -74,6 +79,7 @@ class RideRecorder(private val repository: RideRepository) {
             try {
                 repository.finish(current.id, finalSample, epochMs, duration, StoredRideStatus.COMPLETED,
                     data.targetPowerWatts ?: current.lastTarget)
+                if (finalSample != null) onSample(current.id, epochMs, duration, data)
                 current.id
             } catch (error: Exception) {
                 // Never leave a failed completion looking successful. Recovery also covers disk failure.
@@ -91,7 +97,9 @@ class RideRecorder(private val repository: RideRepository) {
         withContext(NonCancellable) {
             val current = active ?: return@withContext
             val elapsed = (monotonicMs - current.monotonic).coerceAtLeast(current.lastElapsed + 1)
-            repository.append(LiveRideData(targetPowerWatts = current.lastTarget).sample(current.id, epochMs, elapsed))
+            val boundary = LiveRideData(targetPowerWatts = current.lastTarget)
+            repository.append(boundary.sample(current.id, epochMs, elapsed))
+            onSample(current.id, epochMs, elapsed, boundary)
             current.lastElapsed = elapsed; current.lastEpoch = epochMs
         }
     }

@@ -1,5 +1,6 @@
 package com.isaac.ridelab.ble.heartrate
 
+import com.isaac.ridelab.ble.diagnostics.DeviceDiagnosticsLog
 import android.Manifest
 import android.annotation.SuppressLint
 import android.bluetooth.*
@@ -51,6 +52,8 @@ class HeartRateClient(context: Context) {
         Log.i(TAG, "Selected address=${device.address} name=${device.name}")
         if (!closed && state.value.isActive && state.value.device?.address == device.address) return
         disconnect()
+        DeviceDiagnosticsLog.recordDevice("heartRate", device)
+        DeviceDiagnosticsLog.event("GATT", "role=heartRate connect address=${device.address} name=${device.name}")
         mutableState.value = HeartRateState(device = device, connection = ConnectionState.CONNECTING)
         if (closed) { fail(GattFailure.CONNECT_FAILED); return }
         guarded {
@@ -70,6 +73,7 @@ class HeartRateClient(context: Context) {
     private val callbacks = object : BluetoothGattCallback() {
         override fun onConnectionStateChange(gatt: BluetoothGatt, status: Int, newState: Int) = dispatch(gatt) {
             Log.i(TAG, "Connection address=${state.value.device?.address} status=$status newState=$newState")
+            DeviceDiagnosticsLog.event("GATT", "role=heartRate connection status=$status newState=$newState phase=${state.value.connection} address=${state.value.device?.address}")
             if (status != BluetoothGatt.GATT_SUCCESS) {
                 fail(if (state.value.connection == ConnectionState.CONNECTING) GattFailure.CONNECT_FAILED else GattFailure.CONNECTION_LOST, status)
             } else if (newState == BluetoothProfile.STATE_CONNECTED && state.value.connection == ConnectionState.CONNECTING) {
@@ -84,7 +88,9 @@ class HeartRateClient(context: Context) {
         override fun onServicesDiscovered(gatt: BluetoothGatt, status: Int) = dispatch(gatt) {
             if (state.value.connection != ConnectionState.DISCOVERING) return@dispatch
             Log.i(TAG, "Services discovered status=$status")
+            DeviceDiagnosticsLog.event("GATT", "role=heartRate servicesDiscovered address=${state.value.device?.address} status=$status count=${gatt.services.size}")
             if (status != BluetoothGatt.GATT_SUCCESS) { fail(GattFailure.DISCOVERY_FAILED, status); return@dispatch }
+            DeviceDiagnosticsLog.recordGatt("heartRate", state.value.device?.address, state.value.device?.name, gatt)
             val service = gatt.getService(BleUuids.HEART_RATE)
             measurement = service?.getCharacteristic(HeartRateParser.MEASUREMENT)
             mutableState.value = state.value.copy(discoveryComplete = true,
@@ -147,6 +153,7 @@ class HeartRateClient(context: Context) {
 
     private fun receive(characteristic: BluetoothGattCharacteristic, bytes: ByteArray) {
         if (characteristic !== measurement || state.value.connection !in setOf(ConnectionState.SUBSCRIBING, ConnectionState.STREAMING)) return
+        DeviceDiagnosticsLog.packet("heartRate", "IN", state.value.device?.address, characteristic.uuid.toString(), bytes)
         val raw = bytes.joinToString(" ") { "%02X".format(it.toInt() and 255) }
         when (val result = HeartRateParser.parse(bytes)) {
             is HeartRateParseResult.Success -> {
@@ -178,6 +185,7 @@ class HeartRateClient(context: Context) {
 
     private fun fail(reason: GattFailure, status: Int? = null) {
         Log.e(TAG, "Failure address=${state.value.device?.address} phase=${state.value.connection} reason=$reason status=$status")
+        DeviceDiagnosticsLog.event("GATT", "role=heartRate FAILURE reason=$reason status=$status phase=${state.value.connection} address=${state.value.device?.address}")
         release()
         mutableState.value = state.value.copy(connection = ConnectionState.FAILED,
             issue = GattIssue(reason, status), heartRateBpm = null, receivedAtMs = null, packetError = null)
@@ -224,7 +232,10 @@ class HeartRateClient(context: Context) {
                 heartRateBpm = null, receivedAtMs = null, packetError = null, issue = null)
             return
         }
-        if (gatt != null) Log.i(TAG, "Disconnect requested address=${state.value.device?.address}")
+        if (gatt != null) {
+            Log.i(TAG, "Disconnect requested address=${state.value.device?.address}")
+            DeviceDiagnosticsLog.event("GATT", "role=heartRate disconnect address=${state.value.device?.address}")
+        }
         val clean = release()
         mutableState.value = state.value.copy(connection = ConnectionState.DISCONNECTED, heartRateBpm = null,
             receivedAtMs = null, packetError = null, issue = if (clean) null else GattIssue(GattFailure.CLEANUP_FAILED))

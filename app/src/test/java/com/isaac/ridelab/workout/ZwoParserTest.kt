@@ -220,4 +220,32 @@ class ZwoParserTest {
             dir.deleteRecursively()
         }
     }
+    @Test
+    fun calendarWorkoutIsEphemeralAndKeyedByEvent() {
+        val dir = Files.createTempDirectory("ridelab_calendar_test").toFile()
+        try {
+            val repo = WorkoutRepository(dir)
+            val builtInCount = BuiltInWorkouts.all.size
+            val imported = repo.importCalendarWorkout(
+                ByteArrayInputStream(sampleZwo.toByteArray()), "Today SST", "evt-1"
+            )
+            assertTrue(imported is WorkoutImportResult.Imported)
+            val definition = (imported as WorkoutImportResult.Imported).definition
+            assertEquals("calendar:evt-1", definition.key)
+            assertEquals(WorkoutSource.CYCLINGCLAW, definition.source)
+            assertEquals(definition, repo.find(definition.key))
+            assertEquals("evt-1", repo.calendarEventIdFor(definition.key))
+            // It can be started by key but never appears in the persistent library.
+            assertEquals(builtInCount, repo.workouts.value.size)
+            assertTrue(repo.workouts.value.none { it.key == definition.key })
+
+            // A cold repository reload has only the persistent files (not the ephemeral course).
+            assertNull(WorkoutRepository(dir).find(definition.key))
+            repo.clearCalendarWorkout(definition.key)
+            assertNull(repo.find(definition.key))
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
 }

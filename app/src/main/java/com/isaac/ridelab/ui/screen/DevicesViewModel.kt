@@ -42,7 +42,10 @@ class DevicesViewModel(application: Application) : AndroidViewModel(application)
     val liveTrend = mutableTrend.asStateFlow()
     private val mutableWorkout = MutableStateFlow(com.isaac.ridelab.workout.WorkoutState())
     val workoutState = mutableWorkout.asStateFlow()
+    private val mutableErgAssist = MutableStateFlow(ErgAssistState())
+    val ergAssistState = mutableErgAssist.asStateFlow()
     private val rampReview = (application as com.isaac.ridelab.RideLabApplication).rampReview
+    private val lastConnectedDevices = (application as com.isaac.ridelab.RideLabApplication).lastConnectedDevices
     val rampResult = rampReview.state
     fun startWorkout(id: com.isaac.ridelab.workout.WorkoutId) { scanner.stop(); service?.requestWorkout(id) }
     fun startWorkoutByKey(key: String) { scanner.stop(); service?.requestWorkoutByKey(key) }
@@ -75,9 +78,10 @@ class DevicesViewModel(application: Application) : AndroidViewModel(application)
                 launch { owner.rideState.collect { mutableRide.value = it } }
                 launch { owner.resumableRide.collect { mutableResumableRide.value = it } }
                 launch { owner.workoutState.collect { mutableWorkout.value = it } }
+                launch { owner.ergAssistState.collect { mutableErgAssist.value = it } }
             }
             mutableReady.value = true
-            if (!visible) owner.uiHidden()
+            if (!visible) owner.uiHidden() else tryAutoReconnect()
         }
         override fun onServiceDisconnected(name: ComponentName) {
             mutableOverlay.value = com.isaac.ridelab.ui.overlay.RideOverlayState.OFF
@@ -89,6 +93,7 @@ class DevicesViewModel(application: Application) : AndroidViewModel(application)
             mutableRide.value = RideState(RidePhase.ERROR, error = RideError.SERVICE_LOST)
             if (mutableWorkout.value.controlsTrainer) mutableWorkout.value = mutableWorkout.value.copy(
                 phase = com.isaac.ridelab.workout.WorkoutPhase.ERROR, issue = com.isaac.ridelab.workout.WorkoutIssue.RIDE_FAILED)
+            mutableErgAssist.value = ErgAssistState()
         }
     }
 
@@ -122,11 +127,30 @@ class DevicesViewModel(application: Application) : AndroidViewModel(application)
     fun connectHeartRate(device: DiscoveredDevice) { scanner.stop(); service?.connectHeartRate(device) }
     fun connectPowerMeter1(device: DiscoveredDevice) { scanner.stop(); service?.connectPowerMeter1(device) }
     fun connectPowerMeter2(device: DiscoveredDevice) { scanner.stop(); service?.connectPowerMeter2(device) }
-    fun disconnectTrainer() { service?.disconnectTrainer() }
-    fun disconnectHeartRate() { service?.disconnectHeartRate() }
-    fun disconnectPowerMeter1() { service?.disconnectPowerMeter1() }
-    fun disconnectPowerMeter2() { service?.disconnectPowerMeter2() }
+    fun disconnectTrainer() {
+        lastConnectedDevices.clear(com.isaac.ridelab.data.repository.LastConnectedDeviceStore.TRAINER)
+        service?.disconnectTrainer()
+    }
+    fun disconnectHeartRate() {
+        lastConnectedDevices.clear(com.isaac.ridelab.data.repository.LastConnectedDeviceStore.HEART_RATE)
+        service?.disconnectHeartRate()
+    }
+    fun disconnectPowerMeter1() {
+        lastConnectedDevices.clear(com.isaac.ridelab.data.repository.LastConnectedDeviceStore.POWER_METER_1)
+        service?.disconnectPowerMeter1()
+    }
+    fun disconnectPowerMeter2() {
+        lastConnectedDevices.clear(com.isaac.ridelab.data.repository.LastConnectedDeviceStore.POWER_METER_2)
+        service?.disconnectPowerMeter2()
+    }
     fun setTargetPower(watts: Int) { service?.setTargetPower(watts) }
+    fun armSmartErg(intent: SmartErgIntent, startingTargetW: Int) { service?.armSmartErg(intent, startingTargetW) }
+    fun armHeartRateLock(targetHrBpm: Int, startingTargetW: Int) { service?.armHeartRateLock(targetHrBpm, startingTargetW) }
+    fun disarmErgAssist() {
+        Log.i("RideLabErgAssist", "disarmErgAssist from UI service=${service != null}")
+        service?.disarmErgAssist()
+    }
+    fun stopErgAssist() { service?.stopErgAssist() }
     fun startRide() { scanner.stop(); service?.requestStart() }
     fun startSimulatedRoute(route: SimulatedRouteRef) { scanner.stop(); service?.requestSimulatedRoute(route) }
     fun resumeInterruptedRide() { scanner.stop(); service?.requestResumeInterruptedRide() }
@@ -135,7 +159,15 @@ class DevicesViewModel(application: Application) : AndroidViewModel(application)
     fun endRide() { service?.endRide() }
     fun pauseRide() { service?.pauseRide() }
     fun resumeRide() { service?.resumeRide() }
-    fun enterForeground() { visible = true }
+    fun enterForeground() {
+        visible = true
+        tryAutoReconnect()
+    }
+
+    private fun tryAutoReconnect() {
+        val owner = service ?: return
+        if (visible && scanner.refreshAvailability()) owner.reconnectRecentDevices()
+    }
 
     fun leaveForeground() {
         visible = false

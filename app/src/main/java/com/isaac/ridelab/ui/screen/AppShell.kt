@@ -39,6 +39,10 @@ import com.isaac.ridelab.data.model.DiscoveredDevice
 import com.isaac.ridelab.locale.AppLocale
 
 import com.isaac.ridelab.ui.settings.*
+import com.isaac.ridelab.ui.cyclingclaw.CyclingClawViewModel
+import com.isaac.ridelab.ui.cyclingclaw.CyclingClawCalendarScreen
+import com.isaac.ridelab.cyclingclaw.todayPendingCourses
+import java.time.LocalDate
 import com.isaac.ridelab.ui.route.*
 import com.isaac.ridelab.ui.shared.BackgroundRecordingProtection
 import com.isaac.ridelab.ui.shared.OverlayControl
@@ -59,6 +63,7 @@ fun AppShell(devices: DevicesViewModel, history: HistoryViewModel, ftp: FtpViewM
     startSimulatedRoute: (com.isaac.ridelab.data.model.SimulatedRouteRef) -> Unit = {},
     startWorkoutByKey: (String) -> Unit = devices::startWorkoutByKey,
     workoutLibrary: com.isaac.ridelab.ui.workout.WorkoutLibraryViewModel? = null,
+    cyclingClawModel: CyclingClawViewModel,
     cyclingClawContent: @Composable () -> Unit = {},
     connectPowerMeter1: (DiscoveredDevice) -> Unit = {},
     connectPowerMeter2: (DiscoveredDevice) -> Unit = {}) {
@@ -67,12 +72,16 @@ fun AppShell(devices: DevicesViewModel, history: HistoryViewModel, ftp: FtpViewM
     val selectedLanguage by appearanceModel.language.collectAsState()
     val samplingHz by samplingModel.samplingHz.collectAsState()
     val routeState by routeModel.state.collectAsState()
+    val cyclingClawState by cyclingClawModel.state.collectAsState()
     val configuration = androidx.compose.ui.platform.LocalConfiguration.current
     LaunchedEffect(configuration) { appearanceModel.refreshLanguage() }
     var destination by rememberSaveable { mutableStateOf(Destination.HOME) }
     var library by rememberSaveable { mutableStateOf(false) }
     var routeLibrary by rememberSaveable { mutableStateOf(false) }
+    var calendar by rememberSaveable { mutableStateOf(false) }
+    var deviceList by rememberSaveable { mutableStateOf(false) }
     var picker by rememberSaveable { mutableStateOf<Int?>(null) }
+    var calendarRideSessionId by rememberSaveable { mutableStateOf<Long?>(null) }
     val holder = rememberSaveableStateHolder()
     val trainer by devices.trainerState.collectAsState()
     val hr by devices.heartRateState.collectAsState()
@@ -96,6 +105,31 @@ fun AppShell(devices: DevicesViewModel, history: HistoryViewModel, ftp: FtpViewM
         } else if (!onRideScreen || ride.phase != com.isaac.ridelab.service.RidePhase.ACTIVE &&
             ride.phase != com.isaac.ridelab.service.RidePhase.PAUSED) {
             routeModel.clearStreetView()
+        }
+    }
+    // A calendar download finishes asynchronously; only then navigate to the ride.
+    LaunchedEffect(cyclingClawState.calendarStartKey) {
+        val key = cyclingClawState.calendarStartKey ?: return@LaunchedEffect
+        calendar = false
+        destination = Destination.RIDE
+        startWorkoutByKey(key)
+        cyclingClawModel.consumeCalendarStart()
+    }
+    // Only a COMPLETED linked session marks a calendar event complete.
+    LaunchedEffect(ride.phase, ride.sessionId) {
+        val activeSessionId = ride.sessionId
+        if (activeSessionId != null) calendarRideSessionId = activeSessionId
+        if (ride.phase == com.isaac.ridelab.service.RidePhase.IDLE && calendarRideSessionId != null) {
+            val endedSessionId = calendarRideSessionId
+            calendarRideSessionId = null
+            cyclingClawModel.onCalendarRideFinished(endedSessionId!!)
+        }
+    }
+    // Keep today's unfinished courses fresh when the user returns Home (quiet on errors).
+    LaunchedEffect(destination, calendar, cyclingClawState.initialized, cyclingClawState.signedIn) {
+        if (destination == Destination.HOME && !calendar && cyclingClawState.initialized &&
+            cyclingClawState.signedIn) {
+            cyclingClawModel.refreshCourses(reportFailure = false)
         }
     }
     val backgroundContext = LocalContext.current
@@ -161,8 +195,15 @@ fun AppShell(devices: DevicesViewModel, history: HistoryViewModel, ftp: FtpViewM
     val deleting by history.deleting.collectAsState()
     val chartState by history.charts.collectAsState()
     val ergState by erg.state.collectAsState()
+    val ergAssistState by devices.ergAssistState.collectAsState()
     LaunchedEffect(trainer.device?.address, trainer.capabilities.powerRange) {
         erg.select(trainer.device?.address, trainer.lastRequestedTarget, trainer.capabilities.powerRange)
+    }
+    LaunchedEffect(ergAssistState.lastTargetW) {
+        ergAssistState.lastTargetW?.let { watts ->
+            erg.edit(watts)
+            erg.rememberApplied(watts)
+        }
     }
     val ftpState by ftp.state.collectAsState()
     BackHandler(destination != Destination.HOME || routeLibrary) {
@@ -199,11 +240,25 @@ fun AppShell(devices: DevicesViewModel, history: HistoryViewModel, ftp: FtpViewM
             }
         }
     }, bottomBar = {
-        AppNavigationBar(destination) { library = false; routeLibrary = false; destination = it }
+        AppNavigationBar(destination) { library = false; routeLibrary = false; calendar = false; deviceList = false; destination = it }
     }) { padding ->
         holder.SaveableStateProvider(destination.name) {
             val modifier = Modifier.padding(padding)
-            if (routeLibrary) {
+            if (deviceList) {
+                DeviceListScreen(
+                    trainer = trainer, hr = hr, powerMeter1 = powerMeter1, powerMeter2 = powerMeter2,
+                    onBack = { deviceList = false },
+                    onChooseTrainer = { picker = R.string.role_trainer },
+                    onChooseHr = { picker = R.string.ui_heart_rate },
+                    onChoosePowerMeter1 = { picker = R.string.role_power_meter_1 },
+                    onChoosePowerMeter2 = { picker = R.string.role_power_meter_2 },
+                    onDisconnectTrainer = devices::disconnectTrainer,
+                    onDisconnectHr = devices::disconnectHeartRate,
+                    onDisconnectPowerMeter1 = devices::disconnectPowerMeter1,
+                    onDisconnectPowerMeter2 = devices::disconnectPowerMeter2,
+                    modifier = modifier,
+                )
+            } else if (routeLibrary) {
                 val blocked = when {
                     ready && ride.phase in setOf(com.isaac.ridelab.service.RidePhase.IDLE,
                         com.isaac.ridelab.service.RidePhase.ERROR) && workout.controlsTrainer -> R.string.simulated_route_busy_ride
@@ -245,6 +300,22 @@ fun AppShell(devices: DevicesViewModel, history: HistoryViewModel, ftp: FtpViewM
                         { library = false }, { library = false; destination = Destination.SETTINGS },
                         { id -> library = false; destination = Destination.RIDE; startWorkout(id) }, modifier, control = trainer.control)
                 }
+            } else if (calendar) {
+                val calendarStartBlocked = !(ready && trainer.control.canWorkout &&
+                    ride.phase in setOf(com.isaac.ridelab.service.RidePhase.IDLE,
+                        com.isaac.ridelab.service.RidePhase.ERROR) && !workout.controlsTrainer)
+                CyclingClawCalendarScreen(
+                    state = cyclingClawState,
+                    today = LocalDate.now(),
+                    startBlocked = calendarStartBlocked,
+                    onBack = { calendar = false },
+                    onOpenCyclingClaw = { calendar = false; destination = Destination.CYCLINGCLAW },
+                    onSync = { cyclingClawModel.refreshCourses() },
+                    onStartCourse = { cyclingClawModel.startCalendarCourse(it) },
+                    onDeleteCourse = { cyclingClawModel.deleteCourse(it) },
+                    onDismissNotice = cyclingClawModel::dismissNotice,
+                    modifier = modifier,
+                )
             } else
             when (destination) {
                 Destination.HOME -> HomeScreen(trainer, hr, ftpState, historyState, ride, ready,
@@ -254,6 +325,11 @@ fun AppShell(devices: DevicesViewModel, history: HistoryViewModel, ftp: FtpViewM
                     { destination = Destination.HISTORY }, modifier, { library = true },
                     openSettings = { destination = Destination.SETTINGS },
                     openSimulatedRoutes = { routeLibrary = true },
+                    todayTraining = todayPendingCourses(cyclingClawState.courses, LocalDate.now()),
+                    calendarSignedIn = cyclingClawState.signedIn,
+                    calendarLoading = cyclingClawState.busy,
+                    onOpenCalendar = { calendar = true },
+                    onOpenDevices = { deviceList = true },
                     resumableRide = resumableRide,
                     onResumeInterruptedRide = { devices.resumeInterruptedRide(); destination = Destination.RIDE },
                     onDiscardInterruptedRide = devices::discardInterruptedRide,
@@ -264,7 +340,8 @@ fun AppShell(devices: DevicesViewModel, history: HistoryViewModel, ftp: FtpViewM
                     disconnectPowerMeter2 = devices::disconnectPowerMeter2)
                 Destination.RIDE -> RideRoute(
                     RideUiState(trainer, hr, ride, ready, ergState, workout, rampResult, ftpState,
-                        powerMeter1 = powerMeter1, powerMeter2 = powerMeter2), devices, erg,
+                        powerMeter1 = powerMeter1, powerMeter2 = powerMeter2,
+                        ergAssist = ergAssistState), devices, erg,
                     RideNavigationActions(startRide, appSettings, { destination = Destination.SETTINGS }), modifier,
                     simulatedRoute = routeState.activeRoute?.takeIf { it.summary.id == ride.simulatedRoute?.id },
                     streetView = routeState.streetView,

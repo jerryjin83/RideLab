@@ -22,6 +22,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.*
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.ui.platform.LocalView
 import android.view.HapticFeedbackConstants
 import com.isaac.ridelab.ui.theme.RideColors
@@ -33,6 +34,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalConfiguration
@@ -40,6 +42,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.isaac.ridelab.R
+import com.isaac.ridelab.cyclingclaw.CyclingClawCourse
 import com.isaac.ridelab.data.model.*
 import com.isaac.ridelab.service.*
 import java.text.DateFormat
@@ -74,6 +77,11 @@ fun HomeScreen(
     selectPowerMeter2: () -> Unit = {},
     disconnectPowerMeter1: () -> Unit = {},
     disconnectPowerMeter2: () -> Unit = {},
+    todayTraining: List<CyclingClawCourse> = emptyList(),
+    calendarSignedIn: Boolean = false,
+    calendarLoading: Boolean = false,
+    onOpenCalendar: () -> Unit = {},
+    onOpenDevices: () -> Unit = {},
 ) {
     val latest = history.rides.firstOrNull {
         it.session.status == StoredRideStatus.COMPLETED
@@ -87,6 +95,16 @@ fun HomeScreen(
     val hrConnected = hr.connection.readyForRide()
     val powerMeter1Connected = powerMeter1.connection.readyForRide()
     val powerMeter2Connected = powerMeter2.connection.readyForRide()
+    val connectedDevices = listOfNotNull(
+        if (trainerConnected) HomeConnectedDevice(Icons.AutoMirrored.Rounded.DirectionsBike,
+            MaterialTheme.colorScheme.primary, trainer.device?.name ?: stringResource(R.string.unnamed_device)) else null,
+        if (hrConnected) HomeConnectedDevice(Icons.Rounded.FavoriteBorder,
+            RideColors.heartRate, hr.device?.name ?: stringResource(R.string.unnamed_device)) else null,
+        if (powerMeter1Connected) HomeConnectedDevice(Icons.Rounded.Bolt,
+            RideColors.accent, powerMeter1.device?.name ?: stringResource(R.string.unnamed_device)) else null,
+        if (powerMeter2Connected) HomeConnectedDevice(Icons.Rounded.Bolt,
+            RideColors.accent, powerMeter2.device?.name ?: stringResource(R.string.unnamed_device)) else null,
+    )
 
     val startEnabled =
         ready &&
@@ -118,60 +136,7 @@ fun HomeScreen(
                 }
             }
             item {
-                RideLabCard(
-                    Modifier.fillMaxWidth(),
-                    contentPadding = PaddingValues(vertical = 4.dp),
-                    accentGlow = if (trainerConnected) MaterialTheme.colorScheme.primary else null
-                ) {
-                    CompactDeviceRow(
-                        title = stringResource(R.string.role_trainer),
-                        deviceName = trainer.device?.name,
-                        connected = trainerConnected,
-                        icon = Icons.AutoMirrored.Rounded.DirectionsBike,
-                        accentColor = MaterialTheme.colorScheme.primary,
-                        onSelect = selectTrainer,
-                        onDisconnect = disconnectTrainer
-                    )
-                    HorizontalDivider(
-                        Modifier.padding(horizontal = 16.dp),
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = .08f)
-                    )
-                    CompactDeviceRow(
-                        title = stringResource(R.string.ui_heart_rate),
-                        deviceName = hr.device?.name,
-                        connected = hrConnected,
-                        icon = Icons.Rounded.FavoriteBorder,
-                        accentColor = RideColors.heartRate,
-                        onSelect = selectHr,
-                        onDisconnect = disconnectHr
-                    )
-                    HorizontalDivider(
-                        Modifier.padding(horizontal = 16.dp),
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = .08f)
-                    )
-                    CompactDeviceRow(
-                        title = stringResource(R.string.role_power_meter_1),
-                        deviceName = powerMeter1.device?.name,
-                        connected = powerMeter1Connected,
-                        icon = Icons.Rounded.Bolt,
-                        accentColor = RideColors.accent,
-                        onSelect = selectPowerMeter1,
-                        onDisconnect = disconnectPowerMeter1
-                    )
-                    HorizontalDivider(
-                        Modifier.padding(horizontal = 16.dp),
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = .08f)
-                    )
-                    CompactDeviceRow(
-                        title = stringResource(R.string.role_power_meter_2),
-                        deviceName = powerMeter2.device?.name,
-                        connected = powerMeter2Connected,
-                        icon = Icons.Rounded.Bolt,
-                        accentColor = RideColors.accent,
-                        onSelect = selectPowerMeter2,
-                        onDisconnect = disconnectPowerMeter2
-                    )
-                }
+                HomeConnectedDevicesCard(connectedDevices, onOpenDevices)
             }
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -196,6 +161,9 @@ fun HomeScreen(
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(horizontal = 4.dp))
                 }
+            }
+            item {
+                CalendarHomeCard(todayTraining, calendarSignedIn, calendarLoading, onOpenCalendar)
             }
             item {
                 RideLabCard(Modifier.fillMaxWidth(), onClick = openWorkouts) {
@@ -302,6 +270,60 @@ private fun formatResumeElapsed(millis: Long): String {
 }
 
 @Composable
+private fun CalendarHomeCard(
+    todayTraining: List<CyclingClawCourse>,
+    signedIn: Boolean,
+    loading: Boolean,
+    onOpenCalendar: () -> Unit,
+) {
+    RideLabCard(Modifier.fillMaxWidth(), onClick = onOpenCalendar) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
+                    modifier = Modifier.size(40.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(Icons.Rounded.Event, contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+                    }
+                }
+                Text(stringResource(R.string.cyclingclaw_calendar_title), Modifier.weight(1f),
+                    style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f))
+            }
+            HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
+            when {
+                !signedIn -> Text(stringResource(R.string.cyclingclaw_calendar_home_login),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                todayTraining.isEmpty() -> Text(
+                    stringResource(if (loading) R.string.cyclingclaw_loading else R.string.cyclingclaw_calendar_today_empty),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                else -> {
+                    Text(stringResource(R.string.cyclingclaw_calendar_today_count, todayTraining.size),
+                        style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.SemiBold)
+                    todayTraining.forEach { course ->
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(course.name, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            course.durationMinutes?.let {
+                                Text(stringResource(R.string.workout_duration, it),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun ResumableRideCard(
     ride: ResumableRide,
     trainerConnected: Boolean,
@@ -373,82 +395,70 @@ private fun ResumableRideCard(
     }
 }
 
+private data class HomeConnectedDevice(
+    val icon: ImageVector,
+    val accent: Color,
+    val name: String,
+)
+
 @Composable
-private fun CompactDeviceRow(
-    title: String,
-    deviceName: String?,
-    connected: Boolean,
-    icon: ImageVector,
-    accentColor: Color,
-    onSelect: () -> Unit,
-    onDisconnect: () -> Unit
-) {
-    val view = LocalView.current
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable { view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK); onSelect() }
-            .padding(horizontal = 16.dp, vertical = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        Surface(
-            shape = CircleShape,
-            color = if (connected) accentColor.copy(alpha = 0.14f) else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f),
-            modifier = Modifier.size(40.dp)
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = if (connected) accentColor else MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(20.dp)
-                )
+private fun HomeConnectedDevicesCard(devices: List<HomeConnectedDevice>, onOpenDevices: () -> Unit) {
+    RideLabCard(Modifier.fillMaxWidth(), contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth().clickable(onClick = onOpenDevices),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(stringResource(R.string.home_connected_devices), Modifier.weight(1f),
+                    style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                Text(stringResource(R.string.device_list_manage), style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary)
+                Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
             }
-        }
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (devices.isEmpty()) {
                 Text(
-                    text = title,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    stringResource(R.string.home_connected_devices_empty),
+                    modifier = Modifier.fillMaxWidth().clickable(onClick = onOpenDevices).padding(vertical = 2.dp),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary,
                 )
-                StatusPill(
-                    stringResource(if (connected) R.string.ui_connected else R.string.ui_disconnected),
-                    active = connected,
-                    activeColor = accentColor
-                )
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    devices.chunked(2).forEach { pair ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            pair.forEach { device ->
+                                ConnectedDeviceChip(device, Modifier.weight(1f), onOpenDevices)
+                            }
+                            if (pair.size == 1) Spacer(Modifier.weight(1f))
+                        }
+                    }
+                }
             }
-            Text(
-                text = deviceName ?: stringResource(R.string.ui_no_device),
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-        if (connected) {
-            IconButton(onClick = {
-                view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                onDisconnect()
-            }) {
-                Icon(
-                    Icons.Rounded.LinkOff,
-                    contentDescription = stringResource(R.string.ui_disconnect),
-                    tint = MaterialTheme.colorScheme.error
-                )
-            }
-        } else {
-            Icon(
-                Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
-            )
         }
     }
 }
 
+@Composable
+private fun ConnectedDeviceChip(device: HomeConnectedDevice, modifier: Modifier, onOpenDevices: () -> Unit) {
+    Row(
+        modifier = modifier
+            .height(20.dp)
+            .clip(RoundedCornerShape(5.dp))
+            .background(device.accent.copy(alpha = 0.12f))
+            .clickable(onClick = onOpenDevices)
+            .padding(horizontal = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Icon(device.icon, contentDescription = null, tint = device.accent, modifier = Modifier.size(13.dp))
+        Text(device.name, style = MaterialTheme.typography.labelSmall, maxLines = 1,
+            overflow = TextOverflow.Ellipsis)
+    }
+}
 
 @Composable
 private fun MetricCard(

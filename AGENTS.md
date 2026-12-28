@@ -66,6 +66,12 @@ proxy, and never communicates directly with Google from the phone. Keep its API 
 do not persist Street View images (Google policy). Only pano IDs/coverage metadata may be cached.
 See docs/STREETVIEW.md, docs/CYCLINGCLAW_INTEGRATION.md and docs/SIMULATED_ROUTES.md.
 
+The only periodic network exception is user-enabled Smart ERG in free rides: after
+explicit pre-start opt-in, `RideRecordingService` may POST one aggregated 60-second
+window per minute to CyclingClaw during ACTIVE (never simulated routes/workouts and
+never after pause/off/end). Heart-rate lock is local-only and says nothing to the
+network. Follow docs/SMART_ERG.md.
+
 For UI work, follow docs/UI_ARCHITECTURE.md. Keep screen rendering separate from
 route/ViewModel wiring. Reuse existing service state rather than a second mutable
 ride model. Settings render immutable state and dispatch typed preference actions;

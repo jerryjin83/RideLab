@@ -50,6 +50,15 @@ Ownership:
   CSV export; FtpViewModel and ErgTargetViewModel retain their existing responsibilities.
 - RideRecordingService exclusively owns BLE, workout timing and recording. Untouched.
 
+The free-ride ERG assist is service-owned: `ErgAssistController` (created by
+`RideRecordingService`) owns mode, windows, network calls, safety checks and target
+dispatch. `DevicesViewModel.ergAssistState` is a read-only projection collected by
+AppShell/RideRoute into `RideUiState`; `ErgAssistControls` renders pre-start switches
+and live status and forwards `arm*/disarm/stop` callbacks. Manual ERG controls are
+locked while a mode is armed/active. No Compose component has a timer or network
+client for this feature. See SMART_ERG.md. Simulations and structured workouts
+never receive assist state transitions or target frames.
+
 Where to add features:
 CyclingClaw is the only outbound network destination. Its login, course-list and import
 state lives in ui/cyclingclaw: CyclingClawViewModel owns the explicit login/refresh/import

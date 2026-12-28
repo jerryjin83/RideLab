@@ -18,6 +18,8 @@ data class TrainerCapabilities(
     val automaticErg: Boolean = false,
     val issue: ControlIssue? = null,
     val indoorSimulation: Boolean = false,
+    /** Which ERG adaptation resolved this capability set; "default" for untuned trainers. */
+    val adapterId: String = TrainerErgAdapter.DEFAULT_ID,
 ) {
     val supportsTargetPower get() = protocol != ControlProtocol.NONE && powerRange != null
 }
@@ -61,25 +63,22 @@ object TrainerControlPolicy {
 
     // Name only chooses the known operating profile AFTER the actual FEC layout is confirmed.
     // No other device gets the X2 MAX limit or permission for automatic workouts.
-    fun verifiedX2(name: String?): Boolean = name?.let {
-        it.startsWith("Think X211-", ignoreCase = true) ||
-            it.equals("ThinkRider X2 MAX", ignoreCase = true) || it.equals("ThinkRider X2Max", ignoreCase = true)
-    } == true
+    /** Compatibility helper; the actual model-specific rule lives in ThinkRiderX2MaxErgAdapter. */
+    fun verifiedX2(name: String?): Boolean = ThinkRiderX2MaxErgAdapter.matchesName(name)
 
-    fun select(name: String?, services: List<GattServiceInfo>, features: ByteArray?, range: ByteArray?): TrainerCapabilities {
-        if (FecProtocol.detect(services).supported) {
-            val verified = verifiedX2(name)
-            return TrainerCapabilities(ControlProtocol.FEC,
-                if (verified) ThinkRiderX2MaxProfile else TrainerErgProfile(50, 200),
-                if (verified) LimitSource.VERIFIED_PROFILE else LimitSource.CONSERVATIVE, verified,
-                indoorSimulation = true)
-        }
-        if (!FtmsControlProtocol.supportsErg(services, features)) return TrainerCapabilities(issue = ControlIssue.UNSUPPORTED)
-        val limits = FtmsControlProtocol.powerRange(range)
-            ?: return TrainerCapabilities(issue = ControlIssue.RANGE_UNAVAILABLE)
-        return TrainerCapabilities(ControlProtocol.FTMS, limits, LimitSource.DEVICE_REPORTED,
-            indoorSimulation = FtmsControlProtocol.supportsIndoorSimulation(services, features))
-    }
+    /**
+     * Resolve ERG capabilities for the connected trainer. Brand/model adapters
+     * run first in registry order; unknown devices fall back to the default.
+     */
+    fun select(
+        name: String?,
+        services: List<GattServiceInfo>,
+        features: ByteArray?,
+        range: ByteArray?,
+        address: String? = null,
+    ): TrainerCapabilities = TrainerErgAdapters.select(
+        name = name, address = address, services = services, features = features, powerRange = range
+    )
 
     fun project(capabilities: TrainerCapabilities, fec: FecState, ftms: FtmsControlState): TrainerControlState =
         when (capabilities.protocol) {

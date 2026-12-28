@@ -61,3 +61,36 @@ class CyclingPowerParserTest {
             (CyclingPowerParser.parse(bytes(0, 0x20, 1, 0)) as CyclingPowerParseResult.Invalid).reason)
     }
 }
+
+class CyclingPowerOptionalFieldsTest {
+    private fun u16(v: Int) = byteArrayOf(v.toByte(), (v ushr 8).toByte())
+    private fun u32(v: Long) = byteArrayOf(v.toByte(), (v ushr 8).toByte(), (v ushr 16).toByte(), (v ushr 24).toByte())
+
+    @Test fun exposesAllOfficialOptionalFields() {
+        val packet = byteArrayOf(0xff.toByte(), 0x1f, 0x06, 0xff.toByte()) +
+            byteArrayOf(100) + u16(64) + u32(0x01020304L) + u16(0x0800) +
+            u16(0x0708) + u16(0x090a) +
+            u16(0xfffb) + u16(0xfff6) + // max -5 N, min -10 N
+            u16(0x0020) + u16(0xffe0) + // max +1 N m, min -1 N m
+            byteArrayOf(0xbc.toByte(), 0x3a, 0x12) + // packed: min 0xABC, max 0x123
+            u16(30) + u16(150) + u16(123)
+        val data = (CyclingPowerParser.parse(packet) as CyclingPowerParseResult.Success).measurement
+        assertEquals(-250, data.instantaneousPowerWatts)
+        assertEquals(50.0, data.pedalPowerBalancePercent!!, 0.0001)
+        assertTrue(data.pedalPowerBalanceReferenceLeft!!)
+        assertEquals(2.0, data.accumulatedTorqueNm!!, 0.0001)
+        assertTrue(data.accumulatedTorqueCrankBased!!)
+        assertEquals(-5, data.extremeForceMaxNewtons)
+        assertEquals(-10, data.extremeForceMinNewtons)
+        assertEquals(1.0, data.extremeTorqueMaxNm!!, 0.0001)
+        assertEquals(-1.0, data.extremeTorqueMinNm!!, 0.0001)
+        assertEquals(0xABC, data.extremeMinAngleDegrees)
+        assertEquals(0x123, data.extremeMaxAngleDegrees)
+        assertEquals(30, data.topDeadSpotAngleDegrees)
+        assertEquals(150, data.bottomDeadSpotAngleDegrees)
+        assertEquals(123, data.accumulatedEnergyKj)
+        assertTrue(data.offsetCompensationIndicator)
+        assertEquals(CrankRevolutionData(0x0708, 0x090a), data.crank)
+        assertEquals(WheelRevolutionData(0x01020304L, 0x0800), data.wheel)
+    }
+}

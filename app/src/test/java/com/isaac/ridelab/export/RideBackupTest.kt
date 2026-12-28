@@ -13,7 +13,8 @@ class RideBackupTest {
             heartRateSensorAddress = "BB", lastTargetPowerWatts = 150,
             analyticsFtpWatts = 130, bodyWeightKg = 72.5, simulatedRouteId = "r1",
             simulatedRouteName = "武岭", simulationBikeWeightKg = 7.3, simulationTirePressurePsi = 85.0,
-            simulationCdaM2 = 0.31),
+            simulationCdaM2 = 0.31, workoutDescription = "课程：甜点区间 3×10\n总时长：55:00",
+            calendarEventId = "event-123", workoutStructureJson = "{\"version\":1}"),
         listOf(RideSample(42, 1000, 0, 0, 0.0, null, 150, 10, 20.5, 3.0, "AA", "BB", 11),
             RideSample(42, 4000, 3000, null, null, 120, null)))
 
@@ -34,6 +35,9 @@ class RideBackupTest {
         assertEquals(7.3, decoded.session.simulationBikeWeightKg!!, 0.0)
         assertEquals(85.0, decoded.session.simulationTirePressurePsi!!, 0.0)
         assertEquals(0.31, decoded.session.simulationCdaM2!!, 0.0)
+        assertEquals("课程：甜点区间 3×10\n总时长：55:00", decoded.session.workoutDescription)
+        assertEquals("event-123", decoded.session.calendarEventId)
+        assertEquals("{\"version\":1}", decoded.session.workoutStructureJson)
     }
     @Test fun interruptedAndEmptyHistoryRoundTrip() {
         assertTrue(RideBackup.read(ByteArrayInputStream(encode(emptyList()))).isEmpty())

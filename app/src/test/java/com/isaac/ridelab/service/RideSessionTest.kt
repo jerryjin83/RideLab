@@ -75,30 +75,33 @@ class RideSessionTest {
         assertTrue(session.begin())
     }
 
-    @Test fun recoveryHasOneAttemptAndDoesNotResetOnSuccessfulConnection() {
-        val budget = ReconnectBudget()
-        assertTrue(budget.take(true, GattFailure.CONNECTION_LOST))
-        repeat(10) { assertFalse(budget.take(true, GattFailure.CONNECTION_LOST)) }
-        assertFalse(budget.take(true, GattFailure.CONNECT_FAILED))
-        budget.reset() // Explicit new ride or manual selection only.
-        assertTrue(budget.take(true, GattFailure.TIMEOUT))
+    @Test fun recoveryRetriesUseBackoffAndResetAfterSuccess() {
+        val backoff = ReconnectBackoff()
+        assertEquals(3_000L, backoff.nextDelayMs(true, GattFailure.CONNECTION_LOST))
+        assertEquals(5_000L, backoff.nextDelayMs(true, GattFailure.CONNECT_FAILED))
+        assertEquals(10_000L, backoff.nextDelayMs(true, GattFailure.TIMEOUT))
+        assertEquals(20_000L, backoff.nextDelayMs(true, GattFailure.BLUETOOTH_UNAVAILABLE))
+        assertEquals(30_000L, backoff.nextDelayMs(true, GattFailure.CONNECTION_LOST))
+        assertEquals(30_000L, backoff.nextDelayMs(true, GattFailure.CONNECTION_LOST))
+        backoff.reset()
+        assertEquals(3_000L, backoff.nextDelayMs(true, GattFailure.TIMEOUT))
     }
 
-    @Test fun inactiveAndNonRetryableFailuresDoNotConsumeBudget() {
-        val budget = ReconnectBudget()
-        assertFalse(budget.take(false, GattFailure.CONNECTION_LOST))
-        assertFalse(budget.take(true, GattFailure.PERMISSION_REQUIRED))
-        assertFalse(budget.take(true, GattFailure.CCCD_MISSING))
-        assertFalse(budget.take(true, null))
-        assertTrue(budget.take(true, GattFailure.CONNECTION_LOST))
+    @Test fun inactiveAndNonRetryableFailuresDoNotScheduleRetry() {
+        val backoff = ReconnectBackoff()
+        assertNull(backoff.nextDelayMs(false, GattFailure.CONNECTION_LOST))
+        assertNull(backoff.nextDelayMs(true, GattFailure.PERMISSION_REQUIRED))
+        assertNull(backoff.nextDelayMs(true, GattFailure.CCCD_MISSING))
+        assertNull(backoff.nextDelayMs(true, null))
+        assertEquals(3_000L, backoff.nextDelayMs(true, GattFailure.CONNECTION_LOST))
     }
 
-    @Test fun trainerAndHeartRateRetryBudgetsAreIndependent() {
-        val trainer = ReconnectBudget()
-        val heartRate = ReconnectBudget()
-        assertTrue(trainer.take(true, GattFailure.CONNECTION_LOST))
-        assertFalse(trainer.take(true, GattFailure.CONNECTION_LOST))
-        assertTrue(heartRate.take(true, GattFailure.CONNECTION_LOST))
+    @Test fun trainerAndHeartRateRetryBackoffsAreIndependent() {
+        val trainer = ReconnectBackoff()
+        val heartRate = ReconnectBackoff()
+        assertEquals(3_000L, trainer.nextDelayMs(true, GattFailure.CONNECTION_LOST))
+        assertEquals(5_000L, trainer.nextDelayMs(true, GattFailure.CONNECTION_LOST))
+        assertEquals(3_000L, heartRate.nextDelayMs(true, GattFailure.CONNECTION_LOST))
     }
 
     @Test fun stoppingRetainsConnectionsAndSessionIdUntilFinalSampleCommits() {

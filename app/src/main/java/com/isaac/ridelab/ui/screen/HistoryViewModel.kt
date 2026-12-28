@@ -133,7 +133,7 @@ class HistoryViewModel(application: Application) : AndroidViewModel(application)
     }
 
     /** Explicit user action: build TCX locally and send it to Strava via the logged-in CyclingClaw server. */
-    fun uploadStrava(rideId: Long) {
+    fun uploadStrava(rideId: Long, virtualRide: Boolean = true) {
         if (_stravaUpload.value.uploadingRideId != null) return
         _stravaUpload.value = StravaUploadState(uploadingRideId = rideId)
         viewModelScope.launch {
@@ -154,7 +154,9 @@ class HistoryViewModel(application: Application) : AndroidViewModel(application)
                             upload.bytes,
                             RideTcxExporter.filename(session.startTimeEpochMillis),
                             RideTcxExporter.rideName(session.startTimeEpochMillis, upload.matchedRouteName),
-                            "ridelab-${session.id}-${session.startTimeEpochMillis}"
+                            "ridelab-${session.id}-${session.startTimeEpochMillis}",
+                            virtualRide = virtualRide,
+                            description = session.workoutDescription.orEmpty(),
                         )) {
                             is CyclingClawResult.Success -> {
                                 notice = if (result.value.status == CyclingClawStravaUploadStatus.COMPLETED) {

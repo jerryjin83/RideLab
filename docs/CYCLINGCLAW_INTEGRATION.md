@@ -10,6 +10,16 @@ RideLab 骑行经 CyclingClaw 上传到 Strava。模拟路段还可选择显示 
 当前版本已经移除了原来的 AI 服务商配置、连接测试和只读 AI 分析（包括它们对应
 的网络代码、界面、资源和测试）。现在没有任意 API 地址、API Key 或其他云服务入口。
 
+## RideLab 访问权限
+
+CyclingClaw 管理员可在 adminweb 的用户 Preferences 中开启 **RideLab Access**（`can_use_ridelab`）。没有该权限时：
+
+- `POST /api/auth/native-login` 返回 403，并提示联系管理员开启 RideLab 访问；
+- 即使已有 Bearer token，下一次使用任一 CyclingClaw API 也会返回 403；
+- 普通网页版本使用 Cookie 会话，不受该权限影响。
+
+因此管理员撤销权限后 RideLab 的实际调用立即失效；重新登录也只会在权限恢复后成功。
+
 ## 使用流程
 
 1. 在 RideLab 底部打开 **CyclingClaw** 标签。
@@ -21,7 +31,7 @@ RideLab 骑行经 CyclingClaw 上传到 Strava。模拟路段还可选择显示 
    已有的 FTP / 体重设置（FTP 有效范围 50–500 W，体重 20–300 kg；空值或超出范围的
    字段不会覆盖本机原值）。设置页和首页的 FTP / 体重随后刷新。
 5. 登录后的页面用两个 Tab 分别承载两类导入：**训练课程** 和 **路书**；内容互不混入。
-   登录后自动加载 `GET /api/me/training-events`（只展示骑行类课程）和
+   登录后自动加载 `GET /api/me/training-events`（只展示骑行台训练课程）和
    `GET /api/routes`（路书）。
 6. 课程 Tab 点「导入」：RideLab 调用
    `GET /api/me/training-events/{event_id}/workout.zwo`，把响应字节交给现有的
@@ -48,6 +58,30 @@ Android 通过系统分享/打开交给 RideLab；RideLab 的「导入 .zwo」�
 - 只有来源为 CyclingClaw 的课程显示 CyclingClaw 来源徽标；普通 `.zwo` 仍显示
   Zwift `.zwo` 徽标。
 
+### 课程日历与今日训练
+
+- 首页新增 **CyclingClaw 课程日历**入口；卡片同时列出今天未完成的课程（名称、时长）
+  和剩余数量。已登录时打开首页、课程日历或回到首页会重新拉取
+  `GET /api/me/training-events`，同步完成状态；没有后台轮询。
+- 日历中「同步课程」重新拉取服务器列表；「删除」需确认，调用
+  `DELETE /api/me/training-events/{id}`。删除的是 CyclingClaw 日历事件，不会影响
+  已经导入本地的常驻课程或历史骑行。
+- 日历页按「今天 → 最近未来 → 最近过去」排列。**只有日期为今天、未完成且有结构化
+  步骤的课程**显示「开始今天课程」；过去的显示「已过期」，未来的显示「未到日期」，
+  已完成/无步骤的不能开始。点击开始会下载课程 `.zwo`，只保存在临时内存中并在
+  `RideSession.calendarEventId` 记录来源；它不会进入课程库，也不会出现在 CyclingClaw
+  的常驻课程导入列表。原有 CyclingClaw 标签的「导入」仍是永久课程。
+- 骑行结束并成功保存为 `COMPLETED` 后，RideLab 通过
+  `PUT /api/me/training-events/{id}` 发送 `{"completed": true}`，随后更新本机列表和
+  首页今日未完成清单。中断/失败的骑行不会标记完成。完成状态保存在 CyclingClaw
+  `training_events.completed`，后续同步仍会保留。旧版服务端没有该字段时按未完成处理。
+- 开骑时仍会记录课程描述（供 Strava description）、结构化训练步骤快照和
+  `calendarEventId`。历史列表会把这些骑行标注为「课程训练」，详情页额外显示
+  「训练结构」卡片：按计划时长绘制的分段强度图、课程名、步骤数及时间范围。
+  递增测试没有固定总时长，只绘制热身和示意性递增段并显示说明。没有结构化快照的
+  旧课程记录仍保留文字说明。数据库升级到 v11；历史备份格式 v9 保存这些字段，
+  旧备份仍可读取。
+
 ## 网络边界
 
 - 地址约定：`https://host[:port][/path]` 或 `http://本机/局域网地址[:port][/path]`；
@@ -59,10 +93,15 @@ Android 通过系统分享/打开交给 RideLab；RideLab 的「导入 .zwo」�
 - 不接受带 userinfo、fragment、非法端口；基础地址不能带查询参数。所有请求关闭
   重定向跟随；连接 10 秒、单次读取 30 秒、整次请求 60 秒总期限；JSON 响应上限 2 MiB，ZWO 响应上限
   沿用 `ZwoParser.MAX_BYTES`（512 KiB）。事件 ID 限制为 `[A-Za-z0-9_-]{1,128}`。
-- 联网只由用户操作触发：点登录、刷新、导入，或在已登录状态下打开 CyclingClaw
-  标签（拉取一次课程和路书列表）；模拟路段街景还需要用户预先开启「显示街景」并在
-  骑行页前台骑行。没有后台轮询或后台同步，App 冷启动后不会自动联网。
+- 联网只由用户操作触发：点登录、刷新、导入，或在已登录状态下打开首页/课程日历
+  （拉取一次今日课程列表）、打开 CyclingClaw 标签（拉取一次课程和路书列表）；
+  模拟路段街景还需要用户预先开启「显示街景」并在骑行页前台骑行。没有后台轮询或
+  后台同步；冷启动后若已保存登录态，进入首页会刷新一次今日课程列表。
   已发起的请求由 Activity 作用域的 ViewModel 管理；Activity 重建不会重放登录。
+- **唯一显式例外：智能 ERG 调整。** 用户必须在自由骑行开始前主动开启；仅在
+  ACTIVE 阶段由 `RideRecordingService` 每 60 秒请求一次
+  `POST /api/me/smart-erg/adjust`（不看屏幕也继续，暂停/关闭/结束立即停止）。
+  模拟路段和课程训练永不调用。心率锁定完全在本地，不联网。
 - 错误映射：401 → 重新登录；403/429 → 登录/请求受限；422 等拒绝响应的服务端
   `detail` 会直接展示；网络、超时、响应过大、非法地址等各有本地化提示。
 
@@ -109,6 +148,19 @@ RideLab 只读取 `ftp`（整数 W）和 `weight_kg`（kg），写入本机 FTP 
 登录成功会同步一次；之后只有用户点「同步个人资料」才会再次请求，恢复登录状态或
 打开标签页不会自动覆盖本机手动设置。
 
+### 自由骑行智能 ERG（CyclingClaw）
+
+自由骑行开始前可勾选“智能调整”，并选择本次训练意图（恢复 / 耐力 / 节奏 / 阈值）。
+第一分钟只采集基线；之后每 60 秒向 `POST /api/me/smart-erg/adjust` 发送最近一分钟的
+**聚合数据**：12 个 5 秒桶（训练台功率、踏频、心率）及趋势统计、当前 ERG 目标/范围、
+意图、FTP、最大心率（如有）和最近至多 3 次建议摘要。不发送 GPS、原始逐秒流或聊天。
+返回 `action`、`target_w`、`intent_state`、`confidence`、`reason`，客户端再次校验区间、
+步进和骑行台设置后才下发目标；失败/超时/越界均保持当前目标，连续失败自动暂停。
+
+这是“用户发起并明确开启”的周期性例外，不是后台同步。**心率锁定**与之互斥，纯本地
+约 15 秒周期，不调用 CyclingClaw，不产生 token。只对模拟路段和课程训练不开放。
+详见 [`SMART_ERG.md`](SMART_ERG.md)。
+
 ### 课程列表与导出
 
 ```
@@ -120,10 +172,14 @@ GET /api/me/training-events/{event_id}/workout.zwo  (Authorization: Bearer <toke
 → 422 {"detail": "课程描述没有可识别的训练时长；..."} 等
 ```
 
-只显示骑行类事件（type 含 ride / bike / cycl，或为空）。列表按日期倒序（新的
-在前），同一天按时间倒序；服务端原本按升序返回，客户端在去重后排序。没有步骤
-描述的事件会显示「无结构化步骤」并禁用导入。失败时服务端 `detail` 用于向用户
-解释原因。
+CyclingClaw 课程类型现在包括：`Ride`（路骑）、`IndoorRide`（骑行台训练）、
+`Strength`（力量训练）、`Stretch`（拉伸）、`Run`、`Rest`、`Other`。RideLab 的
+课程列表和课程日历只显示 `IndoorRide`（兼容 `VirtualRide`）——路骑、力量训练、
+拉伸、跑步和休息不会进入 RideLab，也不能在 RideLab 启动。旧的 `Ride` 事件按
+路骑处理；如要在 RideLab 使用，请在 CyclingClaw 将其类型改为「骑行台训练」。
+列表按日期倒序（新的在前），同一天按时间倒序；服务端原本按升序返回，客户端在
+去重后排序。没有步骤描述的事件会显示「无结构化步骤」并禁用导入。失败时
+服务端 `detail` 用于向用户解释原因。
 
 ### 上传已完成的骑行到 Strava（经 CyclingClaw）
 
@@ -134,7 +190,8 @@ RideLab 不直接连 Strava，也不接触 Strava token：上传由已登录的 
    `read,activity:write`（上传活动 + 读取模拟路段赛段）；**以前连接过的账号需要
    重新连接一次** 才能获得 `read` 赛段读取权限。
 2. 在 RideLab 的「骑行历史 → 某条已完成骑行」点「上传到 Strava」。仅 `COMPLETED`
-   且有采样的骑行会显示/执行上传。
+   且有采样的骑行会显示/执行上传。按钮上方的「虚拟骑行」开关默认开启；关闭时该次
+   上传按普通 `Ride` 处理，记录数据本身不变。
 3. RideLab 在本地生成 TCX 2.0（UTC 时间、`TotalTimeSeconds`、`Trackpoint`）：
    - `HeartRateBpm`、`Cadence` 取自记录样本；
    - 功率优先取外部功率计：`externalPowerWatts` → `externalPowerWatts2` →
@@ -146,14 +203,21 @@ RideLab 不直接连 Strava，也不接触 Strava token：上传由已登录的 
    - 速度写入 `ns3:Speed`（m/s），功率写入 `ns3:Watts`，文件根节点声明
      `xmlns:ns3="http://www.garmin.com/xmlschemas/ActivityExtension/v2"`；有外部功率计读数时
      Watts 使用外部数据（第一路优先，其次第二路），不再使用骑行台功率。
+   - **课程骑行**：开骑时把课程名称、总时长、每一步的类型/时长/目标功率与 FTP
+     百分比（固定递增测试则记录起始功率和每分钟增量）快照到该次骑行。上传时把该
+     摘要作为 `description` 发送；自由骑行不发送描述。摘要上限 1000 字符，超出时
+     按行截断并标注省略，不影响活动数据。
    - 必须使用显式的 `ns3:` 前缀，并且 TPX 子元素要按 Garmin ActivityExtension
      XSD 的顺序输出：`Speed` → `Watts`。Strava 的 TCX 解析器会忽略默认命名空间
      或顺序错误的 TPX 内容，随后按速度和海拔自行估算功率，导致上传后的功率明显高于
      RideLab 记录值。
 4. `POST /api/me/strava/upload`（Bearer 登录）multipart 表单：`file`（TCX，≤20 MiB）、
-   `name`、`external_id`（`ridelab-<sessionId>-<startEpochMillis>`）。服务器以
-   `data_type=tcx`、`activity_type=Ride`、`trainer=1` 提交 Strava，并短暂轮询
-   Strava 的上传状态。
+   `name`、`external_id`（`ridelab-<sessionId>-<startEpochMillis>`）、
+   `sport_type=VirtualRide` 或 `sport_type=Ride`（旧客户端缺省仍为 `VirtualRide`），
+   课程骑行另有 `description`（纯文本课程摘要，最长 2000 字符；自由骑行省略）。
+   服务器以 `data_type=tcx` 和同一个 `sport_type`、`activity_type` 值提交 Strava
+   （`sport_type` 是 Strava 当前字段名，同时保留旧的 `activity_type` 兼容字段），
+   `trainer=1`，并短暂轮询 Strava 的上传状态。
 5. 成功返回 `{"status":"completed","upload_id":..., "activity_id":...}`；仍在处理返回
    `{"status":"processing","upload_id":...}`。未连接 Strava 返回 409，缺少上传权限
    返回 403（提示重新连接 Strava），其余错误带可显示的中文 detail。上传成功后显示

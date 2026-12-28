@@ -36,12 +36,12 @@ class TrainerCompatibilityTest {
         assertTrue(select(listOf(fec), "Think X211-0013186").indoorSimulation)
     }
 
-    @Test fun ftmsErgUsesDeviceReportedRangeAndDisallowsAutomaticWorkouts() {
+    @Test fun ftmsErgUsesDeviceReportedRangeAndAllowsAutomaticWorkouts() {
         val result = select(listOf(ftms))
         assertEquals(ControlProtocol.FTMS, result.protocol)
         assertEquals(TrainerErgProfile(25, 1500, 5), result.powerRange)
         assertEquals(LimitSource.DEVICE_REPORTED, result.limitSource)
-        assertFalse(result.automaticErg)
+        assertTrue(result.automaticErg)
     }
     @Test fun ftmsMeasurementOnlyDoesNotEnableControl() {
         assertEquals(ControlProtocol.NONE, select(listOf(ftms), features = ByteArray(8)).protocol)
@@ -59,7 +59,7 @@ class TrainerCompatibilityTest {
         assertEquals(ControlProtocol.FEC, select(listOf(ftms, fec), "Think X211-0013186").protocol)
         val unknown = select(listOf(ftms, fec), "Another trainer")
         assertEquals(TrainerErgProfile(50, 200), unknown.powerRange)
-        assertFalse(unknown.automaticErg)
+        assertTrue(unknown.automaticErg)
     }
     @Test fun reconnectCannotSilentlySwitchTheActiveProtocol() {
         val candidate = select(listOf(ftms))
@@ -79,8 +79,9 @@ class TrainerCompatibilityTest {
         assertEquals(listOf(100), ftmsCalls)
         assertFalse(send(select(listOf(cps))))
         assertFalse(send(select(listOf(ftms)), 2000))
-        assertFalse(send(select(listOf(ftms)), owner = ControlOwner.WORKOUT, workout = true))
-        assertEquals(1, fecCalls.size); assertEquals(1, ftmsCalls.size)
+        assertFalse(send(select(listOf(ftms)).copy(automaticErg = false), owner = ControlOwner.WORKOUT, workout = true))
+        assertTrue(send(select(listOf(ftms)), owner = ControlOwner.WORKOUT, workout = true))
+        assertEquals(1, fecCalls.size); assertEquals(2, ftmsCalls.size)
     }
     @Test fun missingAndMalformedRangeFailClosed() {
         for (bytes in listOf(null, byteArrayOf(50), byteArrayOf(50, 0, 100, 0, 0, 0), byteArrayOf(100, 0, 50, 0, 1, 0))) {
@@ -117,7 +118,7 @@ class TrainerCompatibilityTest {
         assertFalse(TrainerControlPolicy.permits(ready, 2001, ControlOwner.WORKOUT, true))
         assertFalse(TrainerControlPolicy.permits(ready.copy(status = ControlStatus.WRITING), 100, ControlOwner.MANUAL, false))
         val ftmsReady = ready.copy(capabilities = select(listOf(ftms)))
-        assertFalse(TrainerControlPolicy.permits(ftmsReady, 100, ControlOwner.WORKOUT, true))
+        assertTrue(TrainerControlPolicy.permits(ftmsReady, 100, ControlOwner.WORKOUT, true))
         assertTrue(TrainerControlPolicy.permits(ftmsReady, 100, ControlOwner.MANUAL, false))
     }
     @Test fun fecTransportSuccessIsNotProtocolAcceptance() {
