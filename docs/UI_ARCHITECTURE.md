@@ -46,6 +46,11 @@ Ownership:
   Canvas never queries Room or settings, and global FTP changes do not recolor a ride.
 - ui/theme/RideLabComponents: keep existing RideLabCard, MetricTile, StatusPill and
   SettingRow. Extraction solely for renaming these would not reduce duplication.
+- ui/theme/RideDisplayProfile: presentation-only XTEINK S4/compact selection,
+  exposed through a static composition local. `RideLabTheme` forces the high-contrast
+  light scheme and compact shapes for ink devices; Home/Ride/History omit expensive
+  charts, maps and motion without touching service or repository state. See
+  [XTEINK_S4.md](XTEINK_S4.md).
 - HistoryViewModel owns repository queries, analytics orchestration, deletion and
   CSV export; FtpViewModel and ErgTargetViewModel retain their existing responsibilities.
 - RideRecordingService exclusively owns BLE, workout timing and recording. Untouched.

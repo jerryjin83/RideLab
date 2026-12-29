@@ -5,7 +5,6 @@ import com.isaac.ridelab.ui.overlay.RideOverlayWindow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import android.provider.Settings
-import android.Manifest
 import android.app.*
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -24,6 +23,7 @@ import com.isaac.ridelab.analytics.simulationSettingsFor
 import com.isaac.ridelab.data.model.SamplingRate
 import com.isaac.ridelab.R
 import com.isaac.ridelab.ble.ftms.FtmsClient
+import com.isaac.ridelab.ble.BluetoothPermissionPolicy
 import com.isaac.ridelab.ble.diagnostics.DeviceDiagnosticsLog
 import com.isaac.ridelab.ble.heartrate.HeartRateClient
 import com.isaac.ridelab.data.model.*
@@ -588,7 +588,9 @@ class RideRecordingService : Service() {
         if (!session.begin()) return
         recordingError = null
         Log.i(TAG, "Ride STARTING; retaining existing GATT sessions")
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) {
+        if (BluetoothPermissionPolicy.connectionPermissions().any {
+                ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED
+            }) {
             session.fail(RideError.BLUETOOTH_PERMISSION); return
         }
         val manager = getSystemService(NotificationManager::class.java)
@@ -958,9 +960,12 @@ class RideRecordingService : Service() {
                                 session.updateVirtualDistance(tracker.distanceMeters, tracker.lastSpeedKph)
                                 maybeUpdateSimulationGrade(tracker.distanceMeters)
                             }
-                            if (saved && now - lastLiveNotificationAtMs >= 1_000L) {
+                            val notificationIntervalMs = liveNotificationIntervalMs(
+                                getSystemService(PowerManager::class.java).isInteractive,
+                            )
+                            if (saved && now - lastLiveNotificationAtMs >= notificationIntervalMs) {
                                 // The chronometer ticks on its own, but live power,
-                                // speed and route progress need a quiet 1 Hz update.
+                                // speed and route progress need a quiet update while visible.
                                 updateNotification()
                             }
                         }
@@ -1225,4 +1230,3 @@ class RideRecordingService : Service() {
         const val END = "com.isaac.ridelab.END_RIDE"
     }
 }
-

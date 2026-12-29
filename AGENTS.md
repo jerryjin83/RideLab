@@ -12,7 +12,7 @@ Technology:
 
 - Kotlin
 - Jetpack Compose
-- Android minSdk 31
+- Android minSdk 30 (Android 11); the XTEINK S4 adaptation keeps a presentation-only e-ink profile
 - targetSdk 36
 - Kotlin DSL
 - Native Android Bluetooth LE APIs

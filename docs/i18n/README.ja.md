@@ -48,7 +48,7 @@ RideLab は Kotlin と Jetpack Compose で開発した Android ネイティブ�
 
 ## 使い始める
 
-1. BLE 対応の Android 12（API 31）以上を使用します。[Releases](https://github.com/JigenDaisuke66/RideLab/releases) に APK があればインストールし、なければ Android Studio から実行してください。AAB は APK のように直接インストールできません。
+1. BLE 対応の Android 11（API 30）以上を使用します。[Releases](https://github.com/JigenDaisuke66/RideLab/releases) に APK があればインストールし、なければ Android Studio から実行してください。AAB は APK のように直接インストールできません。
 2. Bluetooth と付近のデバイス権限を有効にし、トレーナーと心拍センサーを個別に選びます。
 3. 値を確認し、任意で FTP と体重を設定します。不明なら空欄にできます。対応機器の初期 FTP テスト結果は、確認してから保存します。
 4. 走行を開始し、通知を許可します。手動 ERG は「適用」で送信します。終了後は履歴を開きます。

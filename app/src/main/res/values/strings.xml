@@ -11,7 +11,10 @@
     <string name="scan_scanning">正在扫描…</string>
     <string name="scan_finished">扫描已停止。再次扫描可刷新结果。</string>
     <string name="scan_permission_required">请授予“附近的设备”权限以进行扫描。如果不再弹出权限请求，请在应用设置中开启权限。</string>
+    <string name="scan_location_permission_required">请授予位置信息权限以搜索蓝牙设备。如果不再弹出权限请求，请在应用设置中开启权限。</string>
     <string name="scan_bluetooth_off">请开启蓝牙后再扫描。</string>
+    <string name="scan_location_required">Android 11 需要开启系统定位服务才能搜索蓝牙设备。</string>
+    <string name="open_location_settings">打开系统位置信息设置</string>
     <string name="scan_unsupported">此设备不支持蓝牙低功耗功能。</string>
     <string name="scan_failed">蓝牙扫描失败，请稍后重试。</string>
     <string name="scan_error_code">蓝牙错误代码：%1$d</string>
@@ -41,6 +44,7 @@
     <string name="gatt_failed">连接或 GATT 操作失败</string>
     <string name="foreground_connection_note">开始骑行后可切换应用或锁屏；暂停或结束记录后设备仍保持连接。首次开始骑行前，离开应用会断开预览连接。</string>
     <string name="gatt_permission_error">缺少蓝牙权限。请在应用设置中允许“附近的设备”，然后重试连接。</string>
+    <string name="gatt_permission_error_android11">缺少蓝牙权限。请确认蓝牙已开启，并在应用设置中允许 RideLab 使用蓝牙后重试连接。</string>
     <string name="gatt_bluetooth_error">蓝牙不可用，请开启蓝牙后重新连接。</string>
     <string name="gatt_connect_error">连接失败。请确认设备已唤醒，并关闭其他应用的设备连接后重试。</string>
     <string name="gatt_connection_lost">设备连接已中断，请重新连接。</string>

@@ -48,7 +48,7 @@ X2 MAX 實機未發現 FTMS，採用 Cycling Power + FE-C。兩種控制協定�
 
 ## 開始使用
 
-1. 使用支援 BLE 的 Android 12（API 31）以上手機。若 [Releases](https://github.com/JigenDaisuke66/RideLab/releases) 有 APK 可下載安裝，否則以 Android Studio 從原始碼執行；AAB 無法像 APK 直接安裝。
+1. 使用支援 BLE 的 Android 11（API 30）以上手機。若 [Releases](https://github.com/JigenDaisuke66/RideLab/releases) 有 APK 可下載安裝，否則以 Android Studio 從原始碼執行；AAB 無法像 APK 直接安裝。
 2. 開啟藍牙並授予附近裝置權限，分別選擇騎行台與心率感測器。
 3. 確認即時讀值，視需要填入 FTP、體重；未知時可留空。支援的騎行台可進行初始 FTP 測試，結果須確認後才保存。
 4. 開始騎行並允許通知。手動 ERG 須點選套用才會傳送；結束後到歷史頁查看。

@@ -10,7 +10,7 @@ Watch movies or YouTube while training with a floating HUD · BLE ERG control ·
 
 [![Download APK](https://img.shields.io/badge/Download-Latest%20APK-35D0BA?style=for-the-badge&logo=android&logoColor=white)](https://github.com/JigenDaisuke66/RideLab/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue?style=for-the-badge)](LICENSE)
-[![Android 12+](https://img.shields.io/badge/Android-12%2B-3DDC84?style=for-the-badge&logo=android&logoColor=white)](https://developer.android.com)
+[![Android 11+](https://img.shields.io/badge/Android-11%2B-3DDC84?style=for-the-badge&logo=android&logoColor=white)](https://developer.android.com)
 [![Kotlin + Compose](https://img.shields.io/badge/Kotlin-Jetpack%20Compose-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white)](https://developer.android.com/compose)
 
 [English](README.md) · [简体中文](README.zh-CN.md) · [繁體中文](docs/i18n/README.zh-TW.md) · [日本語](docs/i18n/README.ja.md) · [Español](docs/i18n/README.es.md) · [Português (Brasil)](docs/i18n/README.pt-BR.md) · [Français](docs/i18n/README.fr.md)
@@ -51,7 +51,7 @@ Tired of paying monthly subscriptions just to hold a steady ERG wattage while wa
 
 ## Quick Start
 
-1. **Install**: Download the latest APK from [**Releases**](https://github.com/JigenDaisuke66/RideLab/releases) (requires **Android 12 / API 31+** with Bluetooth LE), or build from source in Android Studio.
+1. **Install**: Download the latest APK from [**Releases**](https://github.com/JigenDaisuke66/RideLab/releases) (requires **Android 11 / API 30+** with Bluetooth LE), or build from source in Android Studio. XTEINK S4 E-Ink devices use a dedicated high-contrast, compact layout; see [XTEINK S4 adaptation](docs/XTEINK_S4.md).
 2. **Connect**: Grant Nearby Devices / Bluetooth permissions and pair your smart trainer and heart-rate monitor independently from Home.
 3. **Ride**: Tap **Start Ride** (grant notification permission to keep background recording reliable). Set ERG targets manually or pick a workout from the Workout Library.
 4. **Watch While Training**: Enable the **Floating HUD** from the Ride toolbar (requires *Display over other apps* permission) and switch to any video app.
@@ -91,7 +91,7 @@ git clone https://github.com/JigenDaisuke66/RideLab.git
 cd RideLab
 ```
 
-Open in Android Studio (JDK 21 recommended) and run `app` on a physical Android 12+ device for BLE testing.
+Open in Android Studio (JDK 21 recommended) and run `app` on a physical Android 11+ device for BLE testing.
 
 Run unit tests and compilation checks:
 

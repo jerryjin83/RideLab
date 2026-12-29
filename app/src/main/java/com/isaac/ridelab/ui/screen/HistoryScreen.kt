@@ -13,6 +13,7 @@ import android.view.HapticFeedbackConstants
 import com.isaac.ridelab.service.ResumableRide
 import com.isaac.ridelab.ui.theme.RideLabCard
 import com.isaac.ridelab.ui.theme.RideLabTopBar
+import com.isaac.ridelab.ui.theme.LocalRideDisplayProfile
 import com.isaac.ridelab.ui.route.SimulatedHistoryRouteMap
 import com.isaac.ridelab.ui.theme.StatusPill
 import androidx.compose.foundation.layout.*
@@ -90,6 +91,7 @@ fun HistoryScreen(
     canResumeRide: Boolean = true,
 ) {
     val view = LocalView.current
+    val eInk = LocalRideDisplayProfile.current.isEInk
     var pendingDelete by rememberSaveable { mutableStateOf<Long?>(null) }
     var deleteFailed by rememberSaveable { mutableStateOf(false) }
     var selectedId by rememberSaveable { mutableStateOf<Long?>(null) }
@@ -211,7 +213,8 @@ fun HistoryScreen(
             )
         }
     ) { innerPadding ->
-        Crossfade(targetState = selectedId, animationSpec = tween(180), label = "HistoryContent", modifier = Modifier.padding(innerPadding)) { currentSelectedId ->
+        Crossfade(targetState = selectedId, animationSpec = if (eInk) tween(0) else tween(180),
+            label = "HistoryContent", modifier = Modifier.padding(innerPadding)) { currentSelectedId ->
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
@@ -448,28 +451,32 @@ fun HistoryScreen(
                                 }
                                 detail?.data == null -> item { LoadingView(R.string.history_loading) }
                                 else -> {
-                                    // 2. 多轨联动遥测工作台（可多选叠加 + 共享游标 HUD + 3列传感器对比矩阵）
-                                    item { DetailTelemetryPanel(entry, detail) }
-                                    // 2b. 双路功率计数据差（仅存在可配对的外部/内置功率源时显示）
-                                    detail.powerMeterComparison?.let { comparison ->
-                                        item { PowerMeterComparisonPanel(comparison) }
-                                    }
-                                    // 3. 训练分布二合一（功率区间 | 踏频分布）
-                                    item { DetailDistributionPanel(detail.powerAnalysis, detail.insights) }
-                                    // 4. 峰值能力二合一（交互式 PDC 曲线 + 最佳功率/PR 双向联动）
-                                    detail.powerAnalysis?.let { analysis ->
-                                        item { PowerPeakPanel(analysis, ride.bodyWeightKg) }
+                                    if (!eInk) {
+                                        // 2. 多轨联动遥测工作台（可多选叠加 + 共享游标 HUD + 3列传感器对比矩阵）
+                                        item { DetailTelemetryPanel(entry, detail) }
+                                        // 2b. 双路功率计数据差（仅存在可配对的外部/内置功率源时显示）
+                                        detail.powerMeterComparison?.let { comparison ->
+                                            item { PowerMeterComparisonPanel(comparison) }
+                                        }
+                                        // 3. 训练分布二合一（功率区间 | 踏频分布）
+                                        item { DetailDistributionPanel(detail.powerAnalysis, detail.insights) }
+                                        // 4. 峰值能力二合一（交互式 PDC 曲线 + 最佳功率/PR 双向联动）
+                                        detail.powerAnalysis?.let { analysis ->
+                                            item { PowerPeakPanel(analysis, ride.bodyWeightKg) }
+                                        }
                                     }
                                     // 5. 录制技术信息（默认折叠单行）
                                     item { DetailRecordingInfo(entry, detail.insights) }
-                                    // 6. 模拟路段已骑行部分地图
-                                    detail.simulatedRoute?.let { route ->
-                                        item {
-                                            SimulatedHistoryRouteMap(
-                                                route = route,
-                                                riddenDistanceMeters = detail.insights?.virtualDistanceKm?.times(1000.0),
-                                                loadTile = loadRouteTile,
-                                            )
+                                    if (!eInk) {
+                                        // 6. 模拟路段已骑行部分地图
+                                        detail.simulatedRoute?.let { route ->
+                                            item {
+                                                SimulatedHistoryRouteMap(
+                                                    route = route,
+                                                    riddenDistanceMeters = detail.insights?.virtualDistanceKm?.times(1000.0),
+                                                    loadTile = loadRouteTile,
+                                                )
+                                            }
                                         }
                                     }
                                     item { Spacer(Modifier.height(24.dp)) }
@@ -495,7 +502,8 @@ fun HistoryScreen(
                         }
                         items(month.rides, key = { "ride-${it.session.id}" }) { entry ->
                             HistoryRideRow(entry, date(entry.session.startTimeEpochMillis),
-                                elapsedStr(entry.session.durationMillis), deleting, Modifier.animateItem(),
+                                elapsedStr(entry.session.durationMillis), deleting,
+                                if (eInk) Modifier else Modifier.animateItem(),
                                 simulatedRouteName = simulatedRouteLabel(entry.session, state.simulatedRouteNames),
                                 canResume = canResumeHistoryEntry(entry.session.status, entry.session.id,
                                     resumableRide, canResumeRide),

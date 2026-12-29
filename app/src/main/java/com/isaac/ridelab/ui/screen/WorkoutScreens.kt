@@ -3,6 +3,9 @@ package com.isaac.ridelab.ui.screen
 import android.view.HapticFeedbackConstants
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import com.isaac.ridelab.ui.theme.LocalRideDisplayProfile
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
@@ -30,6 +33,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
@@ -309,7 +313,13 @@ internal fun WorkoutProfileBar(
     val maxIntensity = remember(blocks) {
         maxOf(1.1f, blocks.maxOfOrNull { maxOf(it.startIntensity, it.endIntensity) } ?: 1.1f)
     }
-    val trackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f)
+    val eInk = LocalRideDisplayProfile.current.isEInk
+    // Ink displays get increasing darkness instead of hue; the height still carries intensity.
+    val barColors = if (eInk) listOf(
+        Color(0xFF8C8C8C), Color(0xFF7A7A7A), Color(0xFF666666),
+        Color(0xFF555555), Color(0xFF444444), Color(0xFF111111),
+    ) else RideColors.powerZones
+    val trackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = if (eInk) 0.10f else 0.06f)
     val cursorColor = MaterialTheme.colorScheme.onSurface
     Canvas(modifier) {
         val gap = if (blocks.size > 40) 0.5.dp.toPx() else 2.dp.toPx()
@@ -330,7 +340,9 @@ internal fun WorkoutProfileBar(
                 avg < 1.20f -> 4
                 else -> 5
             }
-            val barColor = RideColors.powerZones.getOrElse(zoneIdx) { RideColors.accent }
+            val barColor = barColors.getOrElse(zoneIdx) {
+                if (eInk) Color.Black else RideColors.accent
+            }
             val alpha = when {
                 activeStepIndex == null -> 0.85f
                 idx < activeStepIndex -> 0.95f
@@ -366,6 +378,7 @@ internal fun WorkoutProfileBar(
 internal fun WorkoutCourseHud(state: WorkoutState, modifier: Modifier = Modifier,
     onScale: ((Float) -> Unit)? = null) {
     val definition = state.definition ?: return
+    val eInk = LocalRideDisplayProfile.current.isEInk
     val step = state.step
     val stepTotalMs = ((step?.durationSeconds ?: 1) * 1000L).coerceAtLeast(1L)
     val stepProgress = (1f - state.remainingMs.toFloat() / stepTotalMs).coerceIn(0f, 1f)
@@ -454,6 +467,7 @@ internal fun WorkoutCourseHud(state: WorkoutState, modifier: Modifier = Modifier
 @Composable
 internal fun WorkoutProgress(state: WorkoutState, settings: () -> Unit) {
     val definition = state.definition ?: return
+    val eInk = LocalRideDisplayProfile.current.isEInk
     val isActive = state.phase == WorkoutPhase.ACTIVE
     val step = state.step
     val stepTotalMs = ((step?.durationSeconds ?: 1) * 1000L).coerceAtLeast(1L)
@@ -476,17 +490,19 @@ internal fun WorkoutProgress(state: WorkoutState, settings: () -> Unit) {
                 }), active = isActive, pulse = isActive)
             }
 
-            // Mini course silhouette showing overall progress cursor
+            // Mini course silhouette. Ink mode omits the moving cursor to avoid constant redraws.
             WorkoutProfileBar(
                 definition = definition,
                 modifier = Modifier.fillMaxWidth().height(26.dp),
-                activeStepIndex = if (state.phase in setOf(WorkoutPhase.ACTIVE, WorkoutPhase.PAUSED)) state.stepIndex else null,
-                activeStepFraction = stepProgress
+                activeStepIndex = if (!eInk && state.phase in setOf(WorkoutPhase.ACTIVE, WorkoutPhase.PAUSED)) state.stepIndex else null,
+                activeStepFraction = if (eInk) 0f else stepProgress
             )
 
             // Timed <textevent> coach cue banner
             val activeCue = state.activeCue
-            AnimatedVisibility(visible = activeCue != null, enter = fadeIn(), exit = fadeOut()) {
+            AnimatedVisibility(visible = activeCue != null,
+                enter = if (eInk) EnterTransition.None else fadeIn(),
+                exit = if (eInk) ExitTransition.None else fadeOut()) {
                 activeCue?.let { cue ->
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
@@ -521,31 +537,32 @@ internal fun WorkoutProgress(state: WorkoutState, settings: () -> Unit) {
                         else stringResource(R.string.workout_index, state.stepIndex + 1, definition.steps.size),
                         style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                ShareBar(stepProgress, MaterialTheme.colorScheme.primary)
+                if (!eInk) ShareBar(stepProgress, MaterialTheme.colorScheme.primary)
                 DetailMetricRow(stringResource(R.string.workout_target), state.targetWatts?.let {
                     stringResource(R.string.power_value, it)
                 } ?: if (current.target is WorkoutTarget.FreeRide) stringResource(R.string.workout_free_ride)
                     else stringResource(R.string.history_no_data))
                 state.targetCadence?.let { rpm ->
+                    val cadenceColor = if (eInk) MaterialTheme.colorScheme.primary else RideColors.cadence
                     Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             Icon(Icons.Rounded.Speed, contentDescription = null, modifier = Modifier.size(16.dp),
-                                tint = RideColors.cadence)
+                                tint = cadenceColor)
                             Text(stringResource(R.string.workout_target_cadence), style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         Surface(
                             shape = CircleShape,
-                            color = RideColors.cadence.copy(alpha = 0.14f),
-                            border = BorderStroke(1.dp, RideColors.cadence.copy(alpha = 0.3f))
+                            color = cadenceColor.copy(alpha = 0.14f),
+                            border = BorderStroke(1.dp, cadenceColor.copy(alpha = 0.3f))
                         ) {
                             Text(
-                                stringResource(R.string.cadence_value, rpm),
+                                stringResource(R.string.cadence_value, rpm.toDouble()),
                                 style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
                                 fontWeight = FontWeight.Bold,
                                 fontFamily = FontFamily.Monospace,
-                                color = RideColors.cadence,
+                                color = cadenceColor,
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
                             )
                         }

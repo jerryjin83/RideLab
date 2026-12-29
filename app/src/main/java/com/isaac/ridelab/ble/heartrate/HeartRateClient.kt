@@ -1,7 +1,6 @@
 package com.isaac.ridelab.ble.heartrate
 
 import com.isaac.ridelab.ble.diagnostics.DeviceDiagnosticsLog
-import android.Manifest
 import android.annotation.SuppressLint
 import android.bluetooth.*
 import android.content.*
@@ -13,6 +12,7 @@ import android.os.SystemClock
 import android.util.Log
 import androidx.core.content.ContextCompat
 import com.isaac.ridelab.ble.BleUuids
+import com.isaac.ridelab.ble.BluetoothPermissionPolicy
 import com.isaac.ridelab.data.model.SimulatedDevices
 import com.isaac.ridelab.data.model.*
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -57,7 +57,9 @@ class HeartRateClient(context: Context) {
         mutableState.value = HeartRateState(device = device, connection = ConnectionState.CONNECTING)
         if (closed) { fail(GattFailure.CONNECT_FAILED); return }
         guarded {
-            if (ContextCompat.checkSelfPermission(context, Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) {
+            if (BluetoothPermissionPolicy.connectionPermissions().any {
+                    ContextCompat.checkSelfPermission(context, it) != PackageManager.PERMISSION_GRANTED
+                }) {
                 fail(GattFailure.PERMISSION_REQUIRED); return@guarded
             }
             val adapter = adapter()
@@ -250,4 +252,3 @@ class HeartRateClient(context: Context) {
 
     private companion object { const val TAG = "RideLabHeartRate" }
 }
-

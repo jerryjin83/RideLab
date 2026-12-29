@@ -1,6 +1,7 @@
 package com.isaac.ridelab.ui.cyclingclaw
 
 import android.app.Application
+import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.isaac.ridelab.RideLabApplication
@@ -16,7 +17,10 @@ import com.isaac.ridelab.cyclingclaw.CyclingClawResult
 import com.isaac.ridelab.data.model.StoredRideStatus
 import com.isaac.ridelab.data.repository.WorkoutImportResult
 import com.isaac.ridelab.workout.WorkoutSource
+import com.isaac.ridelab.workout.WorkoutStructureCodec
 import com.isaac.ridelab.workout.ZwoParseError
+import com.isaac.ridelab.workout.ZwoParseResult
+import com.isaac.ridelab.workout.ZwoParser
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -49,6 +53,10 @@ data class CyclingClawUiState(
     val startingCourseId: String? = null,
     /** Set after a today's calendar workout was downloaded and is ready to start. */
     val calendarStartKey: String? = null,
+    /** Structured ZWO snapshots used to draw the profile of each calendar card. */
+    val courseStructures: Map<String, String> = emptyMap(),
+    val courseStructureLoading: Set<String> = emptySet(),
+    val courseStructureRevision: Int = 0,
     val profileSyncing: Boolean = false,
     val profileRevision: Int = 0,
     val notice: CyclingClawNotice? = null
@@ -68,6 +76,7 @@ class CyclingClawViewModel(application: Application) : AndroidViewModel(applicat
     val state: StateFlow<CyclingClawUiState> = mutableState.asStateFlow()
 
     private var account: CyclingClawAccount? = null
+    private val structureLoading = mutableSetOf<String>()
 
     init {
         viewModelScope.launch {
@@ -116,7 +125,9 @@ class CyclingClawViewModel(application: Application) : AndroidViewModel(applicat
                     mutableState.update {
                         it.copy(
                             busy = true, signedIn = true, coursesLoaded = false,
-                            courses = emptyList(), profileSyncing = true
+                            courses = emptyList(), courseStructures = emptyMap(),
+                            courseStructureLoading = emptySet(), courseStructureRevision = it.courseStructureRevision + 1,
+                            profileSyncing = true
                         )
                     }
                     // A fresh login refreshes the RideLab profile before the course list.
@@ -147,6 +158,8 @@ class CyclingClawViewModel(application: Application) : AndroidViewModel(applicat
                 it.copy(
                     signedIn = false, courses = emptyList(), coursesLoaded = false,
                     deletingCourseId = null, startingCourseId = null, calendarStartKey = null,
+                    courseStructures = emptyMap(), courseStructureLoading = emptySet(),
+                    courseStructureRevision = it.courseStructureRevision + 1,
                     profileSyncing = false, notice = null
                 )
             }
@@ -169,7 +182,10 @@ class CyclingClawViewModel(application: Application) : AndroidViewModel(applicat
                 current.serverUrl, current.token, course.id, current.allowLocalHttp
             )) {
                 is CyclingClawResult.Success -> mutableState.update {
-                    it.copy(deletingCourseId = null, courses = it.courses.filterNot { c -> c.id == course.id })
+                    it.copy(deletingCourseId = null,
+                        courses = it.courses.filterNot { c -> c.id == course.id },
+                        courseStructures = it.courseStructures - course.id,
+                        courseStructureLoading = it.courseStructureLoading - course.id)
                 }
                 is CyclingClawResult.Failure -> if (result.error == CyclingClawError.UNAUTHORIZED) {
                     expireSession(result.detail)
@@ -224,6 +240,57 @@ class CyclingClawViewModel(application: Application) : AndroidViewModel(applicat
                             notice = CyclingClawNotice.Failure(result.error, result.detail))
                     }
                 }
+            }
+        }
+    }
+
+    /**
+     * Load a calendar card's structured profile only when its row is composed.
+     * The ZWO bytes never enter the persistent workbook library.
+     */
+    fun ensureCourseStructure(course: CyclingClawCourse) {
+        val current = account ?: return
+        val version = mutableState.value.courseStructureRevision
+        val loadedKey = "$version:${course.id}"
+        if (current.token.isBlank() || !course.importable || !structureLoading.add(loadedKey)) return
+        mutableState.update {
+            it.copy(courseStructureLoading = it.courseStructureLoading + course.id)
+        }
+        viewModelScope.launch {
+            try {
+                when (val result = client.downloadWorkout(
+                    current.serverUrl, current.token, course.id, current.allowLocalHttp
+                )) {
+                    is CyclingClawResult.Success -> {
+                        val encoded = withContext(Dispatchers.Default) {
+                            val parsed = ZwoParser.parse(result.value, "calendar-preview:${course.id}", course.name)
+                            (parsed as? ZwoParseResult.Success)?.let {
+                                WorkoutStructureCodec.encode(it.definition, course.name)
+                            }
+                        }
+                        if (version == mutableState.value.courseStructureRevision) {
+                            mutableState.update {
+                                it.copy(
+                                    courseStructures = if (encoded != null) it.courseStructures + (course.id to encoded) else it.courseStructures,
+                                    courseStructureLoading = it.courseStructureLoading - course.id,
+                                )
+                            }
+                        }
+                    }
+                    is CyclingClawResult.Failure -> if (version == mutableState.value.courseStructureRevision) {
+                        mutableState.update {
+                            it.copy(courseStructureLoading = it.courseStructureLoading - course.id)
+                        }
+                    }
+                }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+            catch (error: Exception) {
+                Log.e("RideLabCyclingClaw", "Could not load course structure id=${course.id}", error)
+                if (version == mutableState.value.courseStructureRevision) {
+                    mutableState.update { it.copy(courseStructureLoading = it.courseStructureLoading - course.id) }
+                }
+            } finally {
+                structureLoading.remove(loadedKey)
             }
         }
     }
@@ -347,6 +414,8 @@ class CyclingClawViewModel(application: Application) : AndroidViewModel(applicat
                 is CyclingClawResult.Success -> mutableState.update {
                     it.copy(
                         busy = false, courses = result.value, coursesLoaded = true,
+                        courseStructures = emptyMap(), courseStructureLoading = emptySet(),
+                        courseStructureRevision = it.courseStructureRevision + 1,
                         notice = extraNotice ?: it.notice
                     )
                 }
@@ -421,7 +490,9 @@ class CyclingClawViewModel(application: Application) : AndroidViewModel(applicat
             it.copy(
                 signedIn = false, busy = false, courses = emptyList(), coursesLoaded = false,
                 importingCourseId = null, deletingCourseId = null, startingCourseId = null,
-                calendarStartKey = null, profileSyncing = false,
+                calendarStartKey = null, courseStructures = emptyMap(), courseStructureLoading = emptySet(),
+                courseStructureRevision = it.courseStructureRevision + 1,
+                profileSyncing = false,
                 notice = CyclingClawNotice.Failure(CyclingClawError.UNAUTHORIZED, detail)
             )
         }

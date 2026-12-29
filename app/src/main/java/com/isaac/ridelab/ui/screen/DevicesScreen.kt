@@ -1,5 +1,6 @@
 package com.isaac.ridelab.ui.screen
 
+import android.os.Build
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -98,7 +99,9 @@ fun DevicesScreen(
                     ScanStatus.IDLE -> R.string.scan_idle
                     ScanStatus.SCANNING -> R.string.scan_scanning
                     ScanStatus.FINISHED -> R.string.scan_finished
-                    ScanStatus.PERMISSION_REQUIRED -> R.string.scan_permission_required
+                    ScanStatus.PERMISSION_REQUIRED -> if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.R)
+                        R.string.scan_location_permission_required else R.string.scan_permission_required
+                    ScanStatus.LOCATION_REQUIRED -> R.string.scan_location_required
                     ScanStatus.BLUETOOTH_OFF -> R.string.scan_bluetooth_off
                     ScanStatus.UNSUPPORTED -> R.string.scan_unsupported
                     ScanStatus.FAILED -> R.string.scan_failed
@@ -115,6 +118,9 @@ fun DevicesScreen(
                 }
                 if (state.status == ScanStatus.BLUETOOTH_OFF) {
                     TextButton(onClick = onBluetoothSettings) { Text(stringResource(R.string.open_bluetooth_settings)) }
+                }
+                if (state.status == ScanStatus.LOCATION_REQUIRED) {
+                    TextButton(onClick = onSettings) { Text(stringResource(R.string.open_location_settings)) }
                 }
                 if (state.devices.isEmpty()) Text(stringResource(R.string.scan_empty))
             }

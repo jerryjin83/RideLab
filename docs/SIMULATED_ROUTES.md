@@ -188,10 +188,11 @@ RideLab 计算；不会自动上传活动。
 - 普通骑行仍按平路估算；模拟路段的坡度物理见 `VIRTUAL_DISTANCE.md`。
 - 坡度从海拔 100 m 窗口平滑得到，原始单点 `grade_pct` 不直接用于速度/阻力。
 
-## 调试用模拟设备（仅 debuggable 构建）
+## 模拟设备测试夹具（不暴露在 UI）
 
-设备选择页顶部会列出 **CYCPLUS T3（模拟）** 和 **心率带（模拟）**；Release 构建不显示。
-选择后服务直接注入模拟状态，不打开 GATT：
+设备选择页不再展示 **CYCPLUS T3（模拟）**、**心率带（模拟）** 或任何模拟设备；
+debuggable 构建也只显示真实扫描结果。底层模拟状态注入代码保留给单元测试与历史
+地址识别，但用户无法从界面选择：
 
 - T3：FTMS、`indoorSimulation=true`、`automaticErg=true`，功率范围 50–1500 W（1 W 步进）；
   每 250 ms 生成功率（约 190±30 W）、踏频、速度；模拟路段会写入 `Simulation grade sent`

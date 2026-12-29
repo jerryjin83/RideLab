@@ -29,6 +29,7 @@ import com.isaac.ridelab.ui.theme.RideColors
 import com.isaac.ridelab.ui.theme.StatusPill
 import com.isaac.ridelab.ui.theme.RideLabCard
 import com.isaac.ridelab.ui.theme.RideLabTopBar
+import com.isaac.ridelab.ui.theme.LocalRideDisplayProfile
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.font.FontFamily
@@ -90,6 +91,7 @@ fun HomeScreen(
     val locale = LocalConfiguration.current.locales[0]
     val formatter = remember(locale) { DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT, locale) }
     val view = LocalView.current
+    val eInk = LocalRideDisplayProfile.current.isEInk
 
     val trainerConnected = trainer.connection.readyForRide()
     val hrConnected = hr.connection.readyForRide()
@@ -118,13 +120,14 @@ fun HomeScreen(
     Scaffold(modifier = modifier.fillMaxSize(), containerColor = MaterialTheme.colorScheme.background,
         topBar = { RideLabTopBar(title = { Column {
             Text(stringResource(R.string.app_name), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-            Text(stringResource(R.string.home_prepare_hint), style = MaterialTheme.typography.labelMedium,
+            if (!eInk) Text(stringResource(R.string.home_prepare_hint), style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         } }) }
     ) { padding ->
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(
-            start = 16.dp, end = 16.dp, top = padding.calculateTopPadding() + 4.dp, bottom = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            start = if (eInk) 10.dp else 16.dp, end = if (eInk) 10.dp else 16.dp,
+            top = padding.calculateTopPadding() + 4.dp, bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(if (eInk) 8.dp else 12.dp)) {
             resumableRide?.let { pending ->
                 item {
                     ResumableRideCard(
@@ -143,8 +146,9 @@ fun HomeScreen(
                     Button(onClick = {
                         view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
                         if (ride.ongoing) openRide() else start()
-                    }, enabled = startEnabled, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
-                        shape = RoundedCornerShape(16.dp)) {
+                    }, enabled = startEnabled,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = if (eInk) 44.dp else 56.dp),
+                        shape = if (eInk) MaterialTheme.shapes.medium else RoundedCornerShape(16.dp)) {
                         Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(22.dp))
                         Spacer(Modifier.width(8.dp))
                         Text(stringResource(when (ride.phase) {
@@ -207,56 +211,58 @@ fun HomeScreen(
                     }
                 }
             }
-            item {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    MetricCard(
-                        label = stringResource(R.string.ftp_label),
-                        value = ftp.ftp?.let { stringResource(R.string.power_value, it) } ?: stringResource(R.string.history_no_data),
-                        icon = Icons.Rounded.Bolt,
-                        modifier = Modifier.weight(1f),
-                        onClick = openSettings
-                    )
-                    MetricCard(
-                        label = stringResource(R.string.body_weight),
-                        value = ftp.weightKg?.let { stringResource(R.string.weight_value, it) } ?: stringResource(R.string.history_no_data),
-                        icon = Icons.Rounded.FitnessCenter,
-                        modifier = Modifier.weight(1f),
-                        onClick = openSettings
-                    )
-                }
-            }
-            item {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text(stringResource(R.string.ui_recent_ride), Modifier.weight(1f),
-                        style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                    TextButton(onClick = openHistory) { Text(stringResource(R.string.history_title)) }
-                }
-            }
-            item {
-                when {
-                    history.loading -> Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalAlignment = Alignment.CenterVertically) {
-                        CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
-                        Text(stringResource(R.string.history_loading), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (!eInk) {
+                item {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        MetricCard(
+                            label = stringResource(R.string.ftp_label),
+                            value = ftp.ftp?.let { stringResource(R.string.power_value, it) } ?: stringResource(R.string.history_no_data),
+                            icon = Icons.Rounded.Bolt,
+                            modifier = Modifier.weight(1f),
+                            onClick = openSettings
+                        )
+                        MetricCard(
+                            label = stringResource(R.string.body_weight),
+                            value = ftp.weightKg?.let { stringResource(R.string.weight_value, it) } ?: stringResource(R.string.history_no_data),
+                            icon = Icons.Rounded.FitnessCenter,
+                            modifier = Modifier.weight(1f),
+                            onClick = openSettings
+                        )
                     }
-                    history.failed -> Text(stringResource(R.string.history_failed),
-                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    latest != null -> RideLabCard(Modifier.fillMaxWidth(), onClick = openHistory) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text(formatter.format(Date(latest.session.startTimeEpochMillis)),
-                                    style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                                Text(stringResource(R.string.ui_recent_summary, latest.session.durationMillis / 60000,
-                                    latest.averagePower?.let { stringResource(R.string.history_watts, it) }
-                                        ?: stringResource(R.string.history_no_data)),
-                                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null)
+                }
+                item {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text(stringResource(R.string.ui_recent_ride), Modifier.weight(1f),
+                            style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                        TextButton(onClick = openHistory) { Text(stringResource(R.string.history_title)) }
+                    }
+                }
+                item {
+                    when {
+                        history.loading -> Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
+                            Text(stringResource(R.string.history_loading), color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                    }
-                    else -> RideLabCard(Modifier.fillMaxWidth()) {
-                        Text(stringResource(R.string.ui_history_empty_hint), style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        history.failed -> Text(stringResource(R.string.history_failed),
+                            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        latest != null -> RideLabCard(Modifier.fillMaxWidth(), onClick = openHistory) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text(formatter.format(Date(latest.session.startTimeEpochMillis)),
+                                        style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                                    Text(stringResource(R.string.ui_recent_summary, latest.session.durationMillis / 60000,
+                                        latest.averagePower?.let { stringResource(R.string.history_watts, it) }
+                                            ?: stringResource(R.string.history_no_data)),
+                                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null)
+                            }
+                        }
+                        else -> RideLabCard(Modifier.fillMaxWidth()) {
+                            Text(stringResource(R.string.ui_history_empty_hint), style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                     }
                 }
             }

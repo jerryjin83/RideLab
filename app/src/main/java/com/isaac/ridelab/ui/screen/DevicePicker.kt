@@ -1,5 +1,6 @@
 package com.isaac.ridelab.ui.screen
 
+import android.os.Build
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -14,15 +15,15 @@ import androidx.compose.material3.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
-import android.content.pm.ApplicationInfo
 import android.view.HapticFeedbackConstants
 import com.isaac.ridelab.ui.theme.RideColors
 import com.isaac.ridelab.ui.theme.StatusPill
@@ -32,6 +33,10 @@ import com.isaac.ridelab.ble.ScanStatus
 import com.isaac.ridelab.data.model.*
 
 internal fun ConnectionState.readyForRide() = this in setOf(ConnectionState.CONNECTED, ConnectionState.SUBSCRIBING, ConnectionState.STREAMING)
+internal fun gattPermissionErrorResource(): Int =
+    if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.R) R.string.gatt_permission_error_android11
+    else R.string.gatt_permission_error
+
 internal fun friendlyConnection(state: ConnectionState) = when (state) {
     ConnectionState.DISCONNECTED -> R.string.ui_disconnected
     ConnectionState.FAILED -> R.string.ui_connection_failed
@@ -59,7 +64,7 @@ internal fun DeviceStatusCard(title: Int, name: String?, state: ConnectionState,
 @Composable
 internal fun DevicePicker(role: Int, scan: BleScanState, selected: String?, active: Boolean,
     connect: (DiscoveredDevice) -> Unit, start: () -> Unit, stop: () -> Unit,
-    appSettings: () -> Unit, bluetoothSettings: () -> Unit, close: () -> Unit) {
+    appSettings: () -> Unit, bluetoothSettings: () -> Unit, locationSettings: () -> Unit, close: () -> Unit) {
     var showUnknown by rememberSaveable(role) { mutableStateOf(false) }
     val view = LocalView.current
     val deviceRole = when (role) {
@@ -67,17 +72,10 @@ internal fun DevicePicker(role: Int, scan: BleScanState, selected: String?, acti
         R.string.role_power_meter_1, R.string.role_power_meter_2 -> DeviceType.POWER_METER
         else -> DeviceType.TRAINER
     }
-    val context = LocalContext.current
-    val debugBuild = remember(context) {
-        context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
-    }
     val scanned = remember(scan.devices, deviceRole, showUnknown) {
         pickerDevices(scan.devices, deviceRole, showUnknown)
     }
-    val simulated = remember(deviceRole, debugBuild) {
-        if (debugBuild) SimulatedDevices.forType(deviceRole) else emptyList()
-    }
-    val devices = simulated + scanned
+    val devices = scanned
     AlertDialog(onDismissRequest = close, title = { Text(stringResource(role), fontWeight = FontWeight.SemiBold) }, text = {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -85,7 +83,9 @@ internal fun DevicePicker(role: Int, scan: BleScanState, selected: String?, acti
                     CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
                 }
                 Text(stringResource(when (scan.status) {
-                    ScanStatus.PERMISSION_REQUIRED -> R.string.scan_permission_required
+                    ScanStatus.PERMISSION_REQUIRED -> if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.R)
+                        R.string.scan_location_permission_required else R.string.scan_permission_required
+                    ScanStatus.LOCATION_REQUIRED -> R.string.scan_location_required
                     ScanStatus.BLUETOOTH_OFF -> R.string.scan_bluetooth_off
                     ScanStatus.UNSUPPORTED -> R.string.scan_unsupported
                     ScanStatus.FAILED -> R.string.ui_scan_failed
@@ -95,10 +95,15 @@ internal fun DevicePicker(role: Int, scan: BleScanState, selected: String?, acti
             }
             if (scan.status == ScanStatus.PERMISSION_REQUIRED) TextButton(onClick = appSettings) { Text(stringResource(R.string.open_app_settings)) }
             if (scan.status == ScanStatus.BLUETOOTH_OFF) TextButton(onClick = bluetoothSettings) { Text(stringResource(R.string.open_bluetooth_settings)) }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+            if (scan.status == ScanStatus.LOCATION_REQUIRED) TextButton(onClick = locationSettings) { Text(stringResource(R.string.open_location_settings)) }
+            Row(Modifier.fillMaxWidth().toggleable(
+                    value = showUnknown, role = Role.Switch,
+                    onValueChange = { showUnknown = it },
+                ), horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically) {
                 Text(stringResource(R.string.ui_show_unknown), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-                Switch(checked = showUnknown, onCheckedChange = { showUnknown = it })
+                // The whole row is the toggle target; leaving the switch callback null avoids a double toggle.
+                Switch(checked = showUnknown, onCheckedChange = null)
             }
             if (devices.isEmpty()) Text(stringResource(R.string.ui_no_matching_devices),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

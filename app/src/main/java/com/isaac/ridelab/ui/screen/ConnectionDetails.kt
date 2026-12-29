@@ -28,13 +28,7 @@ import kotlinx.coroutines.delay
 
 @Composable
 fun ConnectionDetails(state: GattDeviceState, onDisconnect: () -> Unit, onFecTarget: (Int) -> Unit = {}) {
-    var now by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
-    LaunchedEffect(state.isActive) {
-        while (state.isActive) {
-            now = SystemClock.elapsedRealtime()
-            delay(1_000)
-        }
-    }
+    val now = rememberLifecycleNow(enabled = state.isActive)
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(stringResource(R.string.selected_device, state.device?.name ?: stringResource(R.string.unnamed_device)),
@@ -49,7 +43,7 @@ fun ConnectionDetails(state: GattDeviceState, onDisconnect: () -> Unit, onFecTar
             }
             state.issue?.let { issue ->
                 Text(stringResource(when (issue.reason) {
-                    GattFailure.PERMISSION_REQUIRED -> R.string.gatt_permission_error
+                    GattFailure.PERMISSION_REQUIRED -> gattPermissionErrorResource()
                     GattFailure.BLUETOOTH_UNAVAILABLE -> R.string.gatt_bluetooth_error
                     GattFailure.CONNECT_FAILED -> R.string.gatt_connect_error
                     GattFailure.CONNECTION_LOST -> R.string.gatt_connection_lost

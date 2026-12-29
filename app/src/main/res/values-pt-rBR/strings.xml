@@ -11,7 +11,10 @@
     <string name="scan_scanning">Buscando…</string>
     <string name="scan_finished">Busca encerrada. Busque novamente para atualizar.</string>
     <string name="scan_permission_required">Permita Dispositivos próximos. Se o aviso não aparecer, ative a permissão nas configurações.</string>
+    <string name="scan_location_permission_required">Permita a permissão de Localização para procurar dispositivos Bluetooth. Se o aviso não aparecer, ative-a nas configurações do aplicativo.</string>
     <string name="scan_bluetooth_off">Ative o Bluetooth para buscar.</string>
+    <string name="scan_location_required">O Android 11 exige que os serviços de localização estejam ativados para procurar dispositivos Bluetooth.</string>
+    <string name="open_location_settings">Abrir configurações de localização</string>
     <string name="scan_unsupported">Bluetooth LE indisponível neste dispositivo.</string>
     <string name="scan_failed">Falha na busca Bluetooth. Aguarde e tente novamente.</string>
     <string name="scan_error_code">Código de erro Bluetooth: %1$d</string>
@@ -41,6 +44,7 @@
     <string name="gatt_failed">Falha na conexão ou operação GATT</string>
     <string name="foreground_connection_note">Após iniciar uma pedalada, as conexões continuam ao trocar de app, bloquear, pausar ou encerrar. Antes da primeira pedalada, sair do app desconecta as conexões de prévia.</string>
     <string name="gatt_permission_error">Sem permissão Bluetooth. Permita Dispositivos próximos e reconecte.</string>
+    <string name="gatt_permission_error_android11">A permissão de Bluetooth está ausente. Verifique se o Bluetooth está ativado e se o RideLab pode usá-lo nas configurações do aplicativo; depois, tente conectar novamente.</string>
     <string name="gatt_bluetooth_error">Bluetooth indisponível. Ative e reconecte.</string>
     <string name="gatt_connect_error">Falha na conexão. Ative o dispositivo e desconecte de outros apps antes de tentar novamente.</string>
     <string name="gatt_connection_lost">Conexão perdida. Reconecte.</string>

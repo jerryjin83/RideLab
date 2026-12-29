@@ -1,6 +1,7 @@
 package com.isaac.ridelab
 
 import android.Manifest
+import com.isaac.ridelab.ble.BluetoothPermissionPolicy
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -139,6 +140,7 @@ class MainActivity : ComponentActivity() {
                     },
                     appSettings = { startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null))) },
                     bluetoothSettings = { startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) },
+                    locationSettings = { startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)) },
                     language = ::selectLanguage, enableOverlay = ::enableOverlay, exportCsv = ::exportCsv,
                     startWorkout = ::onStartWorkout, appearanceModel = appearanceModel,
                     samplingModel = samplingModel, routeModel = routeModel,
@@ -225,7 +227,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun requestBluetoothPermissions() {
-        permissions.launch(arrayOf(Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT))
+        permissions.launch(BluetoothPermissionPolicy.runtimePermissions())
     }
 
     internal fun onDeviceSelected(selected: DiscoveredDevice) {

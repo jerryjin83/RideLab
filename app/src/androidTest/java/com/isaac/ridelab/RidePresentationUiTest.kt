@@ -157,9 +157,25 @@ class RidePresentationUiTest {
         var selected: DiscoveredDevice? = null
         compose.setContent { RideLabTheme {
             DevicePicker(R.string.ui_heart_rate, BleScanState(devices = listOf(device)), null, false,
-                { selected = it }, {}, {}, {}, {}, {})
+                { selected = it }, {}, {}, {}, {}, {}, {})
         } }
         compose.onNodeWithText("Sensor").performClick()
         compose.runOnIdle { assertSame(device, selected) }
+    }
+
+    @Test fun debugPickerNeverInjectsSimulatedTrainer() {
+        compose.setContent { RideLabTheme {
+            DevicePicker(R.string.role_trainer, BleScanState(), null, false,
+                {}, {}, {}, {}, {}, {}, {})
+        } }
+        compose.onNodeWithText(SimulatedDevices.t3.name!!).assertDoesNotExist()
+    }
+
+    @Test fun debugPickerNeverInjectsSimulatedHeartRate() {
+        compose.setContent { RideLabTheme {
+            DevicePicker(R.string.ui_heart_rate, BleScanState(), null, false,
+                {}, {}, {}, {}, {}, {}, {})
+        } }
+        compose.onNodeWithText(SimulatedDevices.heartRate.name!!).assertDoesNotExist()
     }
 }

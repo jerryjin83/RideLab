@@ -10,6 +10,7 @@ import com.isaac.ridelab.data.model.ThemePalette
 import com.isaac.ridelab.data.model.ThemeMode
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.ui.platform.LocalView
+import android.os.Build
 import android.content.ContextWrapper
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -69,15 +70,40 @@ fun rideColorScheme(palette: ThemePalette, dark: Boolean): ColorScheme {
         surfaceContainerHighest = lerp(RideColors.elevated, palette.accentColor, .1f))
 }
 
+private val EInkColors = lightColorScheme(
+    primary = Color.Black, onPrimary = Color.White,
+    primaryContainer = Color(0xFFE6E6E6), onPrimaryContainer = Color.Black,
+    secondary = Color.Black, onSecondary = Color.White,
+    secondaryContainer = Color(0xFFEDEDED), onSecondaryContainer = Color.Black,
+    tertiary = Color.Black, onTertiary = Color.White,
+    background = Color.White, onBackground = Color.Black,
+    surface = Color.White, onSurface = Color.Black,
+    surfaceVariant = Color(0xFFF2F2F2), onSurfaceVariant = Color(0xFF333333),
+    surfaceContainer = Color.White, surfaceContainerLowest = Color.White,
+    surfaceContainerLow = Color.White, surfaceContainerHigh = Color(0xFFF2F2F2),
+    surfaceContainerHighest = Color(0xFFE8E8E8),
+    outline = Color.Black, outlineVariant = Color(0xFF666666),
+    error = Color.Black, onError = Color.White,
+    errorContainer = Color(0xFFE8E8E8), onErrorContainer = Color.Black,
+    scrim = Color.Black)
+
 @Composable
 fun RideLabTheme(content: @Composable () -> Unit) {
+    val context = LocalContext.current
+    val profile = remember {
+        RideDisplayProfileDetector.profile(
+            Build.MANUFACTURER.orEmpty(), Build.MODEL.orEmpty(), Build.DEVICE.orEmpty(),
+        )
+    }
     val (appearance, _) = rememberAppearance()
-    val dark = when (appearance.mode) {
+    val dark = !profile.isEInk && when (appearance.mode) {
         ThemeMode.LIGHT -> false
         ThemeMode.DARK -> true
         ThemeMode.SYSTEM -> isSystemInDarkTheme()
     }
-    val colors = remember(appearance.theme, dark) { rideColorScheme(appearance.theme, dark) }
+    val colors = remember(appearance.theme, dark, profile.isEInk) {
+        if (profile.isEInk) EInkColors else rideColorScheme(appearance.theme, dark)
+    }
     val view = LocalView.current
     if (!view.isInEditMode) SideEffect {
         var host = view.context
@@ -88,9 +114,12 @@ fun RideLabTheme(content: @Composable () -> Unit) {
             navigationBarStyle = if (dark) SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
                 else SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT))
     }
-    MaterialTheme(colorScheme = colors,
-        shapes = Shapes(small = RoundedCornerShape(12.dp), medium = RoundedCornerShape(18.dp), large = RoundedCornerShape(24.dp)),
-        typography = Typography, content = content)
+    val shapes = if (profile.isEInk) Shapes(small = RoundedCornerShape(4.dp),
+        medium = RoundedCornerShape(5.dp), large = RoundedCornerShape(6.dp))
+    else Shapes(small = RoundedCornerShape(12.dp), medium = RoundedCornerShape(18.dp), large = RoundedCornerShape(24.dp))
+    androidx.compose.runtime.CompositionLocalProvider(LocalRideDisplayProfile provides profile) {
+        MaterialTheme(colorScheme = colors, shapes = shapes, typography = Typography, content = content)
+    }
 }
 
 @Composable

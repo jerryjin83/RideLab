@@ -11,7 +11,10 @@
     <string name="scan_scanning">Buscando…</string>
     <string name="scan_finished">Búsqueda detenida. Busca de nuevo para actualizar.</string>
     <string name="scan_permission_required">Permite Dispositivos cercanos. Si no aparece el aviso, activa el permiso en los ajustes.</string>
+    <string name="scan_location_permission_required">Permite el permiso de Ubicación para buscar dispositivos Bluetooth. Si el aviso ya no aparece, actívalo en los ajustes de la aplicación.</string>
     <string name="scan_bluetooth_off">Activa Bluetooth para buscar.</string>
+    <string name="scan_location_required">Android 11 requiere los servicios de ubicación activados para buscar dispositivos Bluetooth.</string>
+    <string name="open_location_settings">Abrir ajustes de ubicación</string>
     <string name="scan_unsupported">Bluetooth LE no está disponible en este dispositivo.</string>
     <string name="scan_failed">Falló la búsqueda Bluetooth. Espera y reintenta.</string>
     <string name="scan_error_code">Código de error Bluetooth: %1$d</string>
@@ -41,6 +44,7 @@
     <string name="gatt_failed">Falló la conexión o una operación GATT</string>
     <string name="foreground_connection_note">Al iniciar una salida se mantienen las conexiones al cambiar de app o bloquear la pantalla, también al pausar o terminar. Antes de la primera salida, salir de la app desconecta la vista previa.</string>
     <string name="gatt_permission_error">Falta permiso Bluetooth. Permite Dispositivos cercanos y reconecta.</string>
+    <string name="gatt_permission_error_android11">Falta el permiso de Bluetooth. Comprueba que Bluetooth esté activado y que RideLab pueda usarlo en los ajustes de la aplicación; después, vuelve a intentar la conexión.</string>
     <string name="gatt_bluetooth_error">Bluetooth no disponible. Actívalo y reconecta.</string>
     <string name="gatt_connect_error">Falló la conexión. Activa el dispositivo y desconéctalo de otras apps antes de reintentar.</string>
     <string name="gatt_connection_lost">Se perdió la conexión. Vuelve a conectar.</string>

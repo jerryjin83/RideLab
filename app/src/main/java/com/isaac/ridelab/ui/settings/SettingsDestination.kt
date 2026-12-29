@@ -5,6 +5,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.snap
+import com.isaac.ridelab.ui.theme.LocalRideDisplayProfile
 import com.isaac.ridelab.ui.theme.RideLabCard
 import com.isaac.ridelab.ui.theme.RideLabTopBar
 import androidx.compose.foundation.lazy.LazyColumn
@@ -217,9 +219,11 @@ private fun SettingsSection(title: Int, padded: Boolean = true, content: @Compos
 
 @Composable
 private fun LanguageOption(label: Int, selected: Boolean, onClick: () -> Unit) {
+    val eInk = LocalRideDisplayProfile.current.isEInk
     val color by animateColorAsState(
-        if (selected) MaterialTheme.colorScheme.primary.copy(alpha = .08f)
-        else MaterialTheme.colorScheme.surfaceContainerLow, label = "LanguageSelection")
+        if (selected) MaterialTheme.colorScheme.primary.copy(alpha = if (eInk) .2f else .08f)
+        else MaterialTheme.colorScheme.surfaceContainerLow,
+        animationSpec = if (eInk) snap() else androidx.compose.animation.core.tween(), label = "LanguageSelection")
     Surface(shape = RoundedCornerShape(12.dp), color = color) {
         Row(Modifier.fillMaxWidth().heightIn(min = 56.dp)
             .selectable(selected, role = Role.RadioButton, onClick = onClick)
@@ -236,9 +240,11 @@ private fun LanguageOption(label: Int, selected: Boolean, onClick: () -> Unit) {
 
 @Composable
 private fun SamplingOption(label: String, selected: Boolean, onClick: () -> Unit) {
+    val eInk = LocalRideDisplayProfile.current.isEInk
     val color by animateColorAsState(
-        if (selected) MaterialTheme.colorScheme.primary.copy(alpha = .08f)
-        else MaterialTheme.colorScheme.surfaceContainerLow, label = "SamplingSelection")
+        if (selected) MaterialTheme.colorScheme.primary.copy(alpha = if (eInk) .2f else .08f)
+        else MaterialTheme.colorScheme.surfaceContainerLow,
+        animationSpec = if (eInk) snap() else androidx.compose.animation.core.tween(), label = "SamplingSelection")
     Surface(shape = RoundedCornerShape(12.dp), color = color) {
         Row(Modifier.fillMaxWidth().heightIn(min = 56.dp)
             .selectable(selected, role = Role.RadioButton, onClick = onClick)

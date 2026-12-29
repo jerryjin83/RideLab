@@ -61,22 +61,7 @@ internal fun RideControls(
             }) { Text(stringResource(R.string.ride_end), color = MaterialTheme.colorScheme.error) } },
             dismissButton = { TextButton(onClick = { confirmEnd = false }) { Text(stringResource(R.string.erg_cancel)) } })
     }
-    var now by remember {
-        mutableLongStateOf(SystemClock.elapsedRealtime())
-    }
-
-    LaunchedEffect(
-        showElapsed,
-        state.startedAtMs,
-        state.phase
-    ) {
-        if (showElapsed && state.phase == RidePhase.ACTIVE) {
-            while (true) {
-                now = SystemClock.elapsedRealtime()
-                delay(1_000)
-            }
-        }
-    }
+    val now = rememberLifecycleNow(enabled = showElapsed && state.phase == RidePhase.ACTIVE)
 
     Column(
         modifier = Modifier.fillMaxWidth(),
@@ -160,7 +145,7 @@ internal fun RideControls(
                 text = stringResource(
                     when (error) {
                         RideError.START_FAILED -> R.string.ride_start_failed
-                        RideError.BLUETOOTH_PERMISSION -> R.string.gatt_permission_error
+                        RideError.BLUETOOTH_PERMISSION -> gattPermissionErrorResource()
                         RideError.NOTIFICATIONS_DISABLED -> R.string.ride_notifications_required
                         RideError.SERVICE_LOST -> R.string.ride_service_lost
                         RideError.RECORDING_FAILED -> R.string.ride_recording_failed

@@ -1,7 +1,6 @@
 package com.isaac.ridelab.ble.ftms
 
 import com.isaac.ridelab.ble.diagnostics.DeviceDiagnosticsLog
-import android.Manifest
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
@@ -25,6 +24,7 @@ import android.util.Log
 import androidx.core.content.ContextCompat
 import com.isaac.ridelab.analytics.VirtualDistanceCalculator
 import com.isaac.ridelab.ble.BleUuids
+import com.isaac.ridelab.ble.BluetoothPermissionPolicy
 import com.isaac.ridelab.ble.fec.FecOverBleTrainerController
 import com.isaac.ridelab.ble.fec.TrainerErgProfile
 import com.isaac.ridelab.ble.fec.FecStatus
@@ -268,7 +268,9 @@ class FtmsClient(context: Context, private val diagnosticRole: String = "trainer
         DeviceDiagnosticsLog.recordDevice(diagnosticRole, device)
         DeviceDiagnosticsLog.event("GATT", "role=$diagnosticRole connect address=${device.address} name=${device.name}")
         guarded {
-            if (ContextCompat.checkSelfPermission(context, Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) {
+            if (BluetoothPermissionPolicy.connectionPermissions().any {
+                    ContextCompat.checkSelfPermission(context, it) != PackageManager.PERMISSION_GRANTED
+                }) {
                 fail(GattFailure.PERMISSION_REQUIRED)
                 return@guarded
             }

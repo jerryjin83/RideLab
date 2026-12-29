@@ -3,6 +3,7 @@ package com.isaac.ridelab.ui.overlay
 import android.content.Context
 import android.graphics.PixelFormat
 import android.hardware.display.DisplayManager
+import android.os.Build
 import android.os.SystemClock
 import android.view.*
 import com.isaac.ridelab.R
@@ -16,9 +17,14 @@ import com.isaac.ridelab.ui.theme.accentColor
 
 /** Read-only window host. Rendering lives in CapsuleView; service owns the ride and clock. */
 class RideOverlayWindow(private val service: Context, private val close: () -> Unit) {
-    private val windowContext = service.createWindowContext(
-        service.getSystemService(DisplayManager::class.java).getDisplay(Display.DEFAULT_DISPLAY),
-        WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, null)
+    private val windowContext = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        service.createWindowContext(
+            service.getSystemService(DisplayManager::class.java).getDisplay(Display.DEFAULT_DISPLAY),
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, null)
+    } else {
+        // Android 11 has no Display overload; the type-only overload is available.
+        service.createWindowContext(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, null)
+    }
     private var context = AppLocale.overlayContext(windowContext, service)
     private val preferences = service.getSharedPreferences("ride_overlay", Context.MODE_PRIVATE)
     private val appearanceSettings = AppearanceSettings(service)

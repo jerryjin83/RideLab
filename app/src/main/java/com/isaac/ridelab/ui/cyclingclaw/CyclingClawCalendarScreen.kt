@@ -30,6 +30,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -48,6 +49,8 @@ import com.isaac.ridelab.cyclingclaw.canStartOn
 import com.isaac.ridelab.ui.theme.RideLabCard
 import com.isaac.ridelab.ui.theme.RideLabTopBar
 import com.isaac.ridelab.ui.theme.StatusPill
+import com.isaac.ridelab.ui.screen.WorkoutProfileBar
+import com.isaac.ridelab.workout.WorkoutStructureCodec
 import java.time.LocalDate
 
 /**
@@ -64,6 +67,7 @@ internal fun CyclingClawCalendarScreen(
     onSync: () -> Unit,
     onStartCourse: (CyclingClawCourse) -> Unit,
     onDeleteCourse: (CyclingClawCourse) -> Unit,
+    onLoadStructure: (CyclingClawCourse) -> Unit,
     onDismissNotice: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -165,6 +169,10 @@ internal fun CyclingClawCalendarScreen(
                         operationBusy = state.busy || state.deletingCourseId != null || state.startingCourseId != null,
                         onStart = { onStartCourse(course) },
                         onDelete = { pendingDeleteId = course.id },
+                        structureJson = state.courseStructures[course.id],
+                        structureLoading = course.id in state.courseStructureLoading,
+                        structureRevision = state.courseStructureRevision,
+                        onLoadStructure = { onLoadStructure(course) },
                     )
                 }
                 item { Spacer(Modifier.height(12.dp)) }
@@ -190,9 +198,15 @@ private fun CalendarCourseCard(
     operationBusy: Boolean,
     onStart: () -> Unit,
     onDelete: () -> Unit,
+    structureJson: String?,
+    structureLoading: Boolean,
+    structureRevision: Int,
+    onLoadStructure: () -> Unit,
 ) {
     val today = course.date == todayText
     val canStart = course.canStartOn(LocalDate.parse(todayText))
+    LaunchedEffect(course.id, structureRevision) { onLoadStructure() }
+    val structure = remember(structureJson) { WorkoutStructureCodec.decode(structureJson) }
     RideLabCard(Modifier.fillMaxWidth()) {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -221,6 +235,13 @@ private fun CalendarCourseCard(
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+            }
+            if (structure != null) {
+                WorkoutProfileBar(structure.definition, Modifier.fillMaxWidth().height(42.dp))
+            } else if (structureLoading) {
+                Box(Modifier.fillMaxWidth().height(42.dp), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                }
             }
             if (course.description.isNotBlank()) {
                 Text(

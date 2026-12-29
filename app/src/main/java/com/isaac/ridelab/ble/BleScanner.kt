@@ -13,7 +13,9 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Handler
+import android.location.LocationManager
 import android.os.Looper
 import android.util.Log
 import androidx.core.content.ContextCompat
@@ -22,7 +24,7 @@ import com.isaac.ridelab.data.model.DiscoveredDevice
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
-enum class ScanStatus { IDLE, SCANNING, FINISHED, PERMISSION_REQUIRED, BLUETOOTH_OFF, UNSUPPORTED, FAILED }
+enum class ScanStatus { IDLE, SCANNING, FINISHED, PERMISSION_REQUIRED, LOCATION_REQUIRED, BLUETOOTH_OFF, UNSUPPORTED, FAILED }
 
 data class BleScanState(
     val status: ScanStatus = ScanStatus.IDLE,
@@ -50,9 +52,9 @@ class BleScanner(context: Context) {
             IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED), ContextCompat.RECEIVER_EXPORTED)
     }
 
-    fun hasPermissions(): Boolean = arrayOf(
-        Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT,
-    ).all { ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED }
+    fun hasPermissions(): Boolean = BluetoothPermissionPolicy.runtimePermissions().all {
+        ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED
+    }
 
     @SuppressLint("MissingPermission")
     fun refreshAvailability(): Boolean {
@@ -62,6 +64,8 @@ class BleScanner(context: Context) {
                 adapter == null -> ScanStatus.UNSUPPORTED
                 !hasPermissions() -> ScanStatus.PERMISSION_REQUIRED
                 !adapter.isEnabled -> ScanStatus.BLUETOOTH_OFF
+                Build.VERSION.SDK_INT <= Build.VERSION_CODES.R &&
+                    !context.getSystemService(LocationManager::class.java).isLocationEnabled -> ScanStatus.LOCATION_REQUIRED
                 else -> null
             }
         } catch (error: SecurityException) {
@@ -73,7 +77,7 @@ class BleScanner(context: Context) {
             mutableState.value = mutableState.value.copy(status = unavailable)
             return false
         }
-        if (state.value.status in setOf(ScanStatus.UNSUPPORTED, ScanStatus.PERMISSION_REQUIRED, ScanStatus.BLUETOOTH_OFF)) {
+        if (state.value.status in setOf(ScanStatus.UNSUPPORTED, ScanStatus.PERMISSION_REQUIRED, ScanStatus.LOCATION_REQUIRED, ScanStatus.BLUETOOTH_OFF)) {
             mutableState.value = mutableState.value.copy(status = ScanStatus.IDLE)
         }
         return true

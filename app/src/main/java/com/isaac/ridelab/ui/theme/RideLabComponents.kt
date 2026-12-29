@@ -7,6 +7,7 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.snap
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -39,10 +40,11 @@ fun RideLabCard(
     accentGlow: Color? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
+    val eInk = LocalRideDisplayProfile.current.isEInk
     val colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest)
-    val borderColor = accentGlow?.copy(alpha = 0.28f) ?: MaterialTheme.colorScheme.onSurface.copy(alpha = .08f)
+    val borderColor = if (eInk) Color.Black else accentGlow?.copy(alpha = 0.28f) ?: MaterialTheme.colorScheme.onSurface.copy(alpha = .08f)
     val border = BorderStroke(1.dp, borderColor)
-    val innerModifier = if (accentGlow != null) {
+    val innerModifier = if (accentGlow != null && !eInk) {
         Modifier.fillMaxWidth().background(
             Brush.verticalGradient(
                 listOf(accentGlow.copy(alpha = 0.13f), accentGlow.copy(alpha = 0.02f), Color.Transparent)
@@ -51,10 +53,11 @@ fun RideLabCard(
     } else {
         Modifier.padding(contentPadding)
     }
-    if (onClick == null) Card(modifier, shape = RoundedCornerShape(18.dp), colors = colors,
+    val shape = if (eInk) RoundedCornerShape(4.dp) else RoundedCornerShape(18.dp)
+    if (onClick == null) Card(modifier, shape = shape, colors = colors,
         border = border, elevation = CardDefaults.cardElevation(0.dp)) {
         Column(innerModifier, content = content)
-    } else Card(onClick, modifier, shape = RoundedCornerShape(18.dp), colors = colors,
+    } else Card(onClick, modifier, shape = shape, colors = colors,
         border = border, elevation = CardDefaults.cardElevation(0.dp)) {
         Column(innerModifier, content = content)
     }
@@ -68,14 +71,15 @@ fun StatusPill(
     pulse: Boolean = false,
     activeColor: Color = MaterialTheme.colorScheme.primary
 ) {
+    val eInk = LocalRideDisplayProfile.current.isEInk
     val color by animateColorAsState(
-        if (active) activeColor else MaterialTheme.colorScheme.onSurfaceVariant,
-        animationSpec = tween(200), label = "StatusColor")
+        if (active) (if (eInk) Color.Black else activeColor) else (if (eInk) Color(0xFF555555) else MaterialTheme.colorScheme.onSurfaceVariant),
+        animationSpec = if (eInk) snap() else tween(200), label = "StatusColor")
     Surface(modifier, shape = CircleShape, color = color.copy(alpha = if (active) .14f else .08f),
         border = BorderStroke(1.dp, color.copy(alpha = if (active) .24f else .08f))) {
         Row(Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            if (active && pulse) {
+            if (active && pulse && !eInk) {
                 val transition = rememberInfiniteTransition(label = "StatusPulse")
                 val haloScale by transition.animateFloat(
                     initialValue = 1f, targetValue = 2.1f,

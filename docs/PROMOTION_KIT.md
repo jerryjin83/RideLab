@@ -38,7 +38,7 @@
 开源了一个原生 Android 室内骑行码表 RideLab（Kotlin + Compose + 原生 BLE FTMS/FE-C + CyclingClaw 课程导入）
 
 **正文要点**：
-- 纯原生 Kotlin + Jetpack Compose，minSdk 31，无第三方 BLE 封装，直接实现标准 FTMS (`0x1826`)、Cycling Power (`0x1818`)、Heart Rate (`0x180D`) 及 FE-C over BLE 控制协议。
+- 纯原生 Kotlin + Jetpack Compose，minSdk 30，无第三方 BLE 封装，直接实现标准 FTMS (`0x1826`)、Cycling Power (`0x1818`)、Heart Rate (`0x180D`) 及 FE-C over BLE 控制协议。
 - 架构清晰：`RideRecordingService` 统一持有长连接与 1 Hz Room 录制；Compose 纯展示；纯 Kotlin 分析层计算 NP/IF/TSS/PDC/7 区间。
 - 亮点功能：跨应用 Canvas 悬浮窗胶囊 HUD、历史详情多轨同轴游标查点、可选 CyclingClaw 登录与 .zwo 课程导入。
 - 仓库地址：`https://github.com/JigenDaisuke66/RideLab`（MIT 协议）

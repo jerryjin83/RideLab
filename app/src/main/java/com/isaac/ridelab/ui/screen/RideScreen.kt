@@ -6,6 +6,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTransformGestures
@@ -38,6 +39,7 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.Speed
 import com.isaac.ridelab.ui.theme.RideColors
+import com.isaac.ridelab.ui.theme.LocalRideDisplayProfile
 import com.isaac.ridelab.ui.route.SimulatedRideMapPanel
 import com.isaac.ridelab.ui.route.SimulatedRouteFailure
 import com.isaac.ridelab.ui.route.StreetViewUiState
@@ -114,7 +116,8 @@ private fun LiveMetric(
 ) {
     val isHr = title == R.string.ui_heart_rate
     val isCadence = title == R.string.cadence
-    val accent = when {
+    val eInk = LocalRideDisplayProfile.current.isEInk
+    val accent = if (eInk) MaterialTheme.colorScheme.primary else when {
         isHr -> RideColors.heartRate
         isCadence -> RideColors.cadence
         else -> RideColors.accent
@@ -171,16 +174,7 @@ fun RideScreen(
     disarmErgAssist: () -> Unit = {},
     stopErgAssist: () -> Unit = {},
 ) {
-    var now by remember {
-        mutableLongStateOf(SystemClock.elapsedRealtime())
-    }
-
-    LaunchedEffect(Unit) {
-        while (true) {
-            now = SystemClock.elapsedRealtime()
-            delay(1000)
-        }
-    }
+    val now = rememberLifecycleNow()
 
     val live = LiveRideData.snapshot(
         trainer,
@@ -240,8 +234,9 @@ fun RideScreen(
                 (ride.ongoing || trainerReady)
 
     val configuration = androidx.compose.ui.platform.LocalConfiguration.current
+    val eInk = LocalRideDisplayProfile.current.isEInk
     val hasWorkout = workout.definition != null
-    val splitLayout = (simulatedRoute != null || hasWorkout) &&
+    val splitLayout = !eInk && (simulatedRoute != null || hasWorkout) &&
         (configuration.screenWidthDp >= 600 || configuration.screenWidthDp > configuration.screenHeightDp)
     val dataScroll = rememberScrollState()
     val sideScroll = rememberScrollState()
@@ -254,11 +249,11 @@ fun RideScreen(
             RideHeader(ride, elapsed, trainer.connection.readyForRide())
             Spacer(Modifier.height(8.dp))
             if (!splitLayout) {
-                if (activeStravaSegment != null && segmentStats != null) {
+                if (!eInk && activeStravaSegment != null && segmentStats != null) {
                     StravaSegmentBanner(activeStravaSegment, ride.virtualDistanceMeters ?: 0.0, segmentStats)
                     Spacer(Modifier.height(10.dp))
                 }
-                if (simulatedRoute != null && stravaSegmentsError != null) {
+                if (!eInk && simulatedRoute != null && stravaSegmentsError != null) {
                     StravaSegmentsErrorRow(
                         stravaSegmentsError.detail ?: stringResource(R.string.strava_segments_unavailable),
                         onRetryStravaSegments,
@@ -366,8 +361,10 @@ fun RideScreen(
             }
             Spacer(Modifier.height(8.dp))
 
-            com.isaac.ridelab.ui.ride.LiveRideCharts(liveTrend)
-            Spacer(Modifier.height(12.dp))
+            if (!eInk) {
+                com.isaac.ridelab.ui.ride.LiveRideCharts(liveTrend)
+                Spacer(Modifier.height(12.dp))
+            }
 
             /* ---------- Smart assist / HR lock: free rides only ---------- */
             val freeRide = simulatedRoute == null && ride.simulatedRoute == null && workout.definition == null
@@ -521,7 +518,7 @@ fun RideScreen(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     content = dataContent,
                 )
-                if (simulatedRoute != null && ride.ongoing) {
+                if (!eInk && simulatedRoute != null && ride.ongoing) {
                     SimulatedRideMapPanel(
                         simulatedRoute, ride.virtualDistanceMeters, routeTileLoader,
                         modifier = Modifier
@@ -550,7 +547,7 @@ fun RideScreen(
                                     .coerceIn(mapLayout.minOffsetY, mapLayout.maxOffsetY),
                             )
                         })
-                } else if (workout.definition != null && ride.ongoing) {
+                } else if (!eInk && workout.definition != null && ride.ongoing) {
                     WorkoutCourseHud(
                         workout,
                         modifier = Modifier
@@ -638,7 +635,10 @@ private fun RidePowerCard(watts: Int?, noData: String, ftpWatts: Int? = null) {
     val targetAccent = if (zoneIndex != null) {
         RideColors.powerZones.getOrElse(zoneIndex) { MaterialTheme.colorScheme.primary }
     } else MaterialTheme.colorScheme.primary
-    val accent by animateColorAsState(targetAccent, animationSpec = tween(260), label = "PowerZoneAccent")
+    val eInk = LocalRideDisplayProfile.current.isEInk
+    val accent by animateColorAsState(
+        if (eInk) MaterialTheme.colorScheme.primary else targetAccent,
+        animationSpec = if (eInk) snap() else tween(260), label = "PowerZoneAccent")
 
     RideLabCard(Modifier.fillMaxWidth(), accentGlow = if (watts != null) accent else null) {
         Column(Modifier.fillMaxWidth().heightIn(min = 122.dp),
@@ -700,10 +700,15 @@ private fun RidePowerCard(watts: Int?, noData: String, ftpWatts: Int? = null) {
                 ) {
                     RideColors.powerZones.forEachIndexed { idx, zColor ->
                         val active = zoneIndex == idx
-                        val barHeight by animateDpAsState(if (active) 7.dp else 4.dp, tween(220), label = "ZoneBarH")
+                        val barColor = if (eInk) {
+                            MaterialTheme.colorScheme.onSurface.copy(alpha = if (active) 1f else 0.28f)
+                        } else zColor.copy(alpha = if (active) 1f else 0.22f)
+                        val barHeight by animateDpAsState(
+                            if (active) 7.dp else 4.dp,
+                            animationSpec = if (eInk) snap() else tween(220), label = "ZoneBarH")
                         Box(
                             Modifier.weight(1f).height(barHeight).clip(CircleShape)
-                                .background(if (active) zColor else zColor.copy(alpha = 0.22f))
+                                .background(barColor)
                         )
                     }
                 }

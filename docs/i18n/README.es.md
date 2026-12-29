@@ -48,7 +48,7 @@ El X2 MAX probado utiliza Cycling Power y FE-C, sin FTMS. Si existen ambos proto
 
 ## Primeros pasos
 
-1. Usa Android 12+ (API 31) con BLE. Instala el APK si está disponible en [Releases](https://github.com/JigenDaisuke66/RideLab/releases), o ejecuta el código desde Android Studio. Un AAB no se instala directamente como un APK.
+1. Usa Android 11+ (API 30) con BLE. Instala el APK si está disponible en [Releases](https://github.com/JigenDaisuke66/RideLab/releases), o ejecuta el código desde Android Studio. Un AAB no se instala directamente como un APK.
 2. Activa Bluetooth y concede permiso para dispositivos cercanos. Selecciona rodillo y sensor cardíaco por separado.
 3. Comprueba los datos y configura FTP/peso si los conoces. Puedes dejarlos vacíos. La prueba inicial está disponible en rodillos compatibles y guardar el resultado requiere confirmación.
 4. Inicia el recorrido y permite notificaciones. Aplica explícitamente el objetivo ERG manual; al terminar, abre Historial.

@@ -10,7 +10,7 @@
 
 [![下载安装包](https://img.shields.io/badge/下载-最新%20APK-35D0BA?style=for-the-badge&logo=android&logoColor=white)](https://github.com/JigenDaisuke66/RideLab/releases)
 [![开源协议: MIT](https://img.shields.io/badge/License-MIT-blue?style=for-the-badge)](LICENSE)
-[![Android 12+](https://img.shields.io/badge/Android-12%2B-3DDC84?style=for-the-badge&logo=android&logoColor=white)](https://developer.android.com)
+[![Android 11+](https://img.shields.io/badge/Android-11%2B-3DDC84?style=for-the-badge&logo=android&logoColor=white)](https://developer.android.com)
 [![Kotlin + Compose](https://img.shields.io/badge/Kotlin-Jetpack%20Compose-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white)](https://developer.android.com/compose)
 
 [English](README.md) · [简体中文](README.zh-CN.md) · [繁體中文](docs/i18n/README.zh-TW.md) · [日本語](docs/i18n/README.ja.md) · [Español](docs/i18n/README.es.md) · [Português (Brasil)](docs/i18n/README.pt-BR.md) · [Français](docs/i18n/README.fr.md)
@@ -50,7 +50,7 @@
 
 ## 快速开始
 
-1. **安装应用**：前往 [**Releases 页面**](https://github.com/JigenDaisuke66/RideLab/releases) 下载最新 APK 安装（需 **Android 12 / API 31 及以上** 且支持 BLE），或通过 Android Studio 从源码运行。
+1. **安装应用**：前往 [**Releases 页面**](https://github.com/JigenDaisuke66/RideLab/releases) 下载最新 APK 安装（需 **Android 11 / API 30 及以上** 且支持 BLE），或通过 Android Studio 从源码运行。阅星瞳 S4 墨水屏设备会自动使用高对比紧凑布局，详见 [XTEINK S4 适配](docs/XTEINK_S4.md)。
 2. **连接设备**：开启蓝牙并授予附近设备权限，在首页分别选择你的骑行台与心率带。
 3. **开始骑行**：点击 **开始骑行**（建议允许通知以保障后台录制稳定），手动调整 ERG 目标或从课程库启动训练。
 4. **开启悬浮窗看剧**：在骑行页顶部工具栏开启悬浮窗（需授予“显示在其他应用上层”权限），即可切到 B 站、视频 App 边看边踩。

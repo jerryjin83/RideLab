@@ -3,6 +3,7 @@ package com.isaac.ridelab.ui.screen
 import androidx.activity.compose.BackHandler
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.currentStateAsState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Home
@@ -30,10 +31,13 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.Alignment
 import com.isaac.ridelab.ui.theme.RideLabCard
 import com.isaac.ridelab.ui.theme.SettingRow
+import com.isaac.ridelab.ui.theme.LocalRideDisplayProfile
 import com.isaac.ridelab.R
 import com.isaac.ridelab.data.model.DiscoveredDevice
 import com.isaac.ridelab.locale.AppLocale
@@ -54,7 +58,7 @@ internal enum class Destination(val title: Int) { HOME(R.string.ui_home), RIDE(R
 @Composable
 fun AppShell(devices: DevicesViewModel, history: HistoryViewModel, ftp: FtpViewModel, erg: ErgTargetViewModel,
     connectTrainer: (DiscoveredDevice) -> Unit, connectHr: (DiscoveredDevice) -> Unit,
-    startRide: () -> Unit, scan: () -> Unit, appSettings: () -> Unit, bluetoothSettings: () -> Unit,
+    startRide: () -> Unit, scan: () -> Unit, appSettings: () -> Unit, bluetoothSettings: () -> Unit, locationSettings: () -> Unit,
     language: (String) -> Unit, enableOverlay: () -> Unit = {}, exportCsv: (Long, Long) -> Unit = { _, _ -> },
     startWorkout: (com.isaac.ridelab.workout.WorkoutId) -> Unit = devices::startWorkout,
     appearanceModel: AppearanceViewModel,
@@ -67,6 +71,7 @@ fun AppShell(devices: DevicesViewModel, history: HistoryViewModel, ftp: FtpViewM
     cyclingClawContent: @Composable () -> Unit = {},
     connectPowerMeter1: (DiscoveredDevice) -> Unit = {},
     connectPowerMeter2: (DiscoveredDevice) -> Unit = {}) {
+    val eInk = LocalRideDisplayProfile.current.isEInk
     val overlayPreferences by appearanceModel.overlayPreferences.collectAsState()
     val appearance by appearanceModel.state.collectAsState()
     val selectedLanguage by appearanceModel.language.collectAsState()
@@ -83,12 +88,12 @@ fun AppShell(devices: DevicesViewModel, history: HistoryViewModel, ftp: FtpViewM
     var picker by rememberSaveable { mutableStateOf<Int?>(null) }
     var calendarRideSessionId by rememberSaveable { mutableStateOf<Long?>(null) }
     val holder = rememberSaveableStateHolder()
-    val trainer by devices.trainerState.collectAsState()
-    val hr by devices.heartRateState.collectAsState()
-    val powerMeter1 by devices.powerMeter1State.collectAsState()
-    val powerMeter2 by devices.powerMeter2State.collectAsState()
+    val trainer by devices.trainerState.collectAsStateWithLifecycle()
+    val hr by devices.heartRateState.collectAsStateWithLifecycle()
+    val powerMeter1 by devices.powerMeter1State.collectAsStateWithLifecycle()
+    val powerMeter2 by devices.powerMeter2State.collectAsStateWithLifecycle()
     val resumableRide by devices.resumableRideState.collectAsState()
-    val ride by devices.rideState.collectAsState()
+    val ride by devices.rideState.collectAsStateWithLifecycle()
     val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     LaunchedEffect(ride.simulatedRoute?.id) {
         ride.simulatedRoute?.let { routeModel.ensureActiveRoute(it.id) }
@@ -98,11 +103,11 @@ fun AppShell(devices: DevicesViewModel, history: HistoryViewModel, ftp: FtpViewM
         lifecycleState, routeState.streetViewEnabled, routeState.activeRoute?.summary?.id) {
         val onRideScreen = destination == Destination.RIDE
         val activeRoute = routeState.activeRoute?.takeIf { it.summary.id == ride.simulatedRoute?.id }
-        if (onRideScreen && ride.phase == com.isaac.ridelab.service.RidePhase.ACTIVE &&
+        if (!eInk && onRideScreen && ride.phase == com.isaac.ridelab.service.RidePhase.ACTIVE &&
             lifecycleState.isAtLeast(Lifecycle.State.STARTED) &&
             routeState.streetViewEnabled && activeRoute != null) {
             ride.virtualDistanceMeters?.let { routeModel.requestStreetViewAt(it) }
-        } else if (!onRideScreen || ride.phase != com.isaac.ridelab.service.RidePhase.ACTIVE &&
+        } else if (eInk || !onRideScreen || ride.phase != com.isaac.ridelab.service.RidePhase.ACTIVE &&
             ride.phase != com.isaac.ridelab.service.RidePhase.PAUSED) {
             routeModel.clearStreetView()
         }
@@ -160,9 +165,11 @@ fun AppShell(devices: DevicesViewModel, history: HistoryViewModel, ftp: FtpViewM
         )
     }
     val view = LocalView.current
-    DisposableEffect(view, ride.phase) {
+    DisposableEffect(view, ride.phase, eInk) {
         val previous = view.keepScreenOn
-        view.keepScreenOn = ride.phase == com.isaac.ridelab.service.RidePhase.ACTIVE
+        // E-Ink keeps its last image without backlight; let the system timeout put the
+        // display and UI to sleep while the foreground service continues recording.
+        view.keepScreenOn = ride.phase == com.isaac.ridelab.service.RidePhase.ACTIVE && !eInk
         onDispose { view.keepScreenOn = previous }
     }
     // A Strava reconnect happens on the website (or another app), so a segment
@@ -173,7 +180,7 @@ fun AppShell(devices: DevicesViewModel, history: HistoryViewModel, ftp: FtpViewM
             routeModel.retryStravaSegments()
         }
     }
-    val workout by devices.workoutState.collectAsState()
+    val workout by devices.workoutState.collectAsStateWithLifecycle()
     val libraryRequested by (workoutLibrary?.libraryRequested ?: remember { MutableStateFlow(false) }).collectAsState()
     LaunchedEffect(libraryRequested) {
         if (libraryRequested) {
@@ -230,7 +237,7 @@ fun AppShell(devices: DevicesViewModel, history: HistoryViewModel, ftp: FtpViewM
             else -> connectTrainer
         }
         DevicePicker(role, scanState, selectedAddress, active, connect,
-            scan, devices.scanner::stop, appSettings, bluetoothSettings, { picker = null })
+            scan, devices.scanner::stop, appSettings, bluetoothSettings, locationSettings, { picker = null })
     }
     Scaffold(topBar = {
         if (destination == Destination.RIDE) {
@@ -313,6 +320,7 @@ fun AppShell(devices: DevicesViewModel, history: HistoryViewModel, ftp: FtpViewM
                     onSync = { cyclingClawModel.refreshCourses() },
                     onStartCourse = { cyclingClawModel.startCalendarCourse(it) },
                     onDeleteCourse = { cyclingClawModel.deleteCourse(it) },
+                    onLoadStructure = cyclingClawModel::ensureCourseStructure,
                     onDismissNotice = cyclingClawModel::dismissNotice,
                     modifier = modifier,
                 )
@@ -382,6 +390,8 @@ fun AppShell(devices: DevicesViewModel, history: HistoryViewModel, ftp: FtpViewM
 
 @Composable
 internal fun AppNavigationBar(destination: Destination, select: (Destination) -> Unit) {
+    // Only ink devices use the icon-only bar; regular phones keep their labels.
+    val iconOnly = LocalRideDisplayProfile.current.isEInk
     Surface(color = MaterialTheme.colorScheme.surfaceContainerLowest) {
         Column(Modifier.fillMaxWidth().navigationBarsPadding()) {
             HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
@@ -392,12 +402,14 @@ internal fun AppNavigationBar(destination: Destination, select: (Destination) ->
             ) {
                 Destination.entries.forEach { item ->
                     val selected = destination == item
+                    val title = stringResource(item.title)
                     val tint = if (selected) MaterialTheme.colorScheme.primary
                     else MaterialTheme.colorScheme.onSurfaceVariant
                     Column(
                         modifier = Modifier.weight(1f).fillMaxHeight()
                             .selectable(selected = selected, role = Role.Tab,
                                 onClick = { select(item) })
+                            .semantics { if (iconOnly) contentDescription = title }
                             .padding(top = 2.dp, bottom = 2.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center,
@@ -412,14 +424,16 @@ internal fun AppNavigationBar(destination: Destination, select: (Destination) ->
                         ) {
                             NavigationGlyph(item, tint)
                         }
-                        Text(
-                            stringResource(item.title),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = tint,
-                            maxLines = 1,
-                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                        )
+                        if (!iconOnly) {
+                            Text(
+                                title,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = tint,
+                                maxLines = 1,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                            )
+                        }
                     }
                 }
             }

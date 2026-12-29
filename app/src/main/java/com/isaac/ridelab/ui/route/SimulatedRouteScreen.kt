@@ -18,6 +18,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.OpenWith
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material3.*
 import androidx.compose.foundation.text.KeyboardOptions
@@ -52,6 +53,7 @@ import com.isaac.ridelab.data.model.SimulatedRoutePosition
 import com.isaac.ridelab.data.model.SimulatedRouteSummary
 import com.isaac.ridelab.ui.theme.RideLabCard
 import com.isaac.ridelab.ui.theme.RideLabTopBar
+import com.isaac.ridelab.ui.theme.LocalRideDisplayProfile
 import kotlin.math.roundToInt
 import java.util.Locale
 
@@ -126,14 +128,20 @@ private fun SimulatedRouteScreen(
                     }
                 }
             )
-        }
+        },
+        bottomBar = {
+            preview?.let { route ->
+                SimulatedRouteStartBar(
+                    startBlockedReason = startBlockedReason,
+                    onStart = { onStart(route) },
+                )
+            }
+        },
     ) { innerPadding ->
         if (preview != null) {
             SimulatedRoutePreview(
                 route = preview,
                 summary = preview.summary,
-                startBlockedReason = startBlockedReason,
-                onStart = { onStart(preview) },
                 bikeWeightKg = state.simulationBikeWeightKg,
                 tirePressurePsi = state.simulationTirePressurePsi,
                 cdaM2 = state.simulationCdaM2,
@@ -357,8 +365,6 @@ internal fun RouteSummaryBlock(route: SimulatedRouteSummary, modifier: Modifier 
 private fun SimulatedRoutePreview(
     route: SimulatedRoute,
     summary: SimulatedRouteSummary,
-    startBlockedReason: Int?,
-    onStart: () -> Unit,
     bikeWeightKg: Double,
     tirePressurePsi: Double,
     cdaM2: Double,
@@ -372,26 +378,29 @@ private fun SimulatedRoutePreview(
     loadTile: (Int, Int, Int) -> ByteArray?,
     modifier: Modifier = Modifier
 ) {
+    val eInk = LocalRideDisplayProfile.current.isEInk
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         item { PreviewStats(route, summary) }
-        item {
-            Box(Modifier.fillMaxWidth().height(230.dp)) {
-                SimulatedRouteMap(
-                    route = route,
-                    position = route.positionAt(0.0),
-                    loadTile = loadTile,
-                    interactive = true,
-                    modifier = Modifier.fillMaxSize()
-                )
+        if (!eInk) {
+            item {
+                Box(Modifier.fillMaxWidth().height(230.dp)) {
+                    SimulatedRouteMap(
+                        route = route,
+                        position = route.positionAt(0.0),
+                        loadTile = loadTile,
+                        interactive = true,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+                Text(stringResource(R.string.simulated_route_map_attribution),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 4.dp))
             }
-            Text(stringResource(R.string.simulated_route_map_attribution),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 4.dp))
         }
         item { RouteElevationProfile(route) }
         item {
@@ -409,20 +418,49 @@ private fun SimulatedRoutePreview(
             )
         }
         item {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = onStart, enabled = startBlockedReason == null) { Text(stringResource(R.string.simulated_route_start)) }
-            }
-            startBlockedReason?.let {
-                Text(stringResource(it), style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 4.dp))
-            }
-        }
-        item {
             Text(stringResource(R.string.simulated_route_no_erg),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         item { Spacer(Modifier.height(12.dp)) }
+    }
+}
+
+@Composable
+private fun SimulatedRouteStartBar(
+    startBlockedReason: Int?,
+    onStart: () -> Unit,
+) {
+    Surface(color = MaterialTheme.colorScheme.background) {
+        Column(Modifier.fillMaxWidth()) {
+            HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f))
+            Column(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                startBlockedReason?.let { reason ->
+                    Text(
+                        stringResource(reason),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+                Button(
+                    onClick = onStart,
+                    enabled = startBlockedReason == null,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp),
+                    shape = MaterialTheme.shapes.medium,
+                ) {
+                    Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(20.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        stringResource(R.string.simulated_route_start),
+                        fontWeight = FontWeight.SemiBold,
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -452,6 +490,7 @@ private fun SimulationSetupCard(
     onStreetViewEnabledChange: (Boolean) -> Unit
 ) {
     val crr = VirtualDistanceCalculator.crrForTirePressurePsi(tirePressurePsi)
+    val eInk = LocalRideDisplayProfile.current.isEInk
     RideLabCard(Modifier.fillMaxWidth()) {
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(stringResource(R.string.simulated_setup_title),
@@ -523,15 +562,17 @@ private fun SimulationSetupCard(
             Text(stringResource(R.string.simulated_rolling_resistance, crr),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(stringResource(R.string.streetview_toggle),
-                        style = MaterialTheme.typography.titleSmall)
-                    Text(stringResource(R.string.streetview_toggle_hint),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (!eInk) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(stringResource(R.string.streetview_toggle),
+                            style = MaterialTheme.typography.titleSmall)
+                        Text(stringResource(R.string.streetview_toggle_hint),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Switch(checked = streetViewEnabled, onCheckedChange = onStreetViewEnabledChange)
                 }
-                Switch(checked = streetViewEnabled, onCheckedChange = onStreetViewEnabledChange)
             }
         }
     }
@@ -540,7 +581,8 @@ private fun SimulationSetupCard(
 @Composable
 private fun PreviewStats(route: SimulatedRoute, summary: SimulatedRouteSummary) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(stringResource(R.string.simulated_route_map_title),
+        Text(stringResource(if (LocalRideDisplayProfile.current.isEInk)
+                R.string.simulated_route_title else R.string.simulated_route_map_title),
             style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
         Text(
             stringResource(R.string.detail_km, route.totalDistanceMeters / 1000.0) + " · " +

@@ -11,7 +11,10 @@
     <string name="scan_scanning">Scanning…</string>
     <string name="scan_finished">Scan stopped. Start another scan to refresh results.</string>
     <string name="scan_permission_required">Allow Nearby devices permission to scan. If the prompt no longer appears, enable it in app settings.</string>
+    <string name="scan_location_permission_required">Allow Location permission to scan for Bluetooth devices. If the prompt no longer appears, enable it in app settings.</string>
     <string name="scan_bluetooth_off">Turn on Bluetooth to scan.</string>
+    <string name="scan_location_required">Android 11 requires Location services to be on to scan for Bluetooth devices.</string>
+    <string name="open_location_settings">Open location settings</string>
     <string name="scan_unsupported">Bluetooth LE is unavailable on this device.</string>
     <string name="scan_failed">Bluetooth scan failed. Wait a moment and try again.</string>
     <string name="scan_error_code">Bluetooth error code: %1$d</string>
@@ -41,6 +44,7 @@
     <string name="gatt_failed">Connection or GATT operation failed</string>
     <string name="foreground_connection_note">Start a ride to keep connections through app switching and screen lock. Pausing or ending recording keeps devices connected. Before the first ride starts, leaving the app disconnects preview connections.</string>
     <string name="gatt_permission_error">Bluetooth permission is missing. Allow Nearby devices in app settings and reconnect.</string>
+    <string name="gatt_permission_error_android11">Bluetooth permission is missing. Make sure Bluetooth is on and RideLab is allowed to use it in app settings, then try connecting again.</string>
     <string name="gatt_bluetooth_error">Bluetooth is unavailable. Enable Bluetooth and reconnect.</string>
     <string name="gatt_connect_error">Connection failed. Wake the device and disconnect it from other apps before retrying.</string>
     <string name="gatt_connection_lost">Device connection was lost. Reconnect to try again.</string>
@@ -364,7 +368,7 @@
     <string name="energy_rice_count">≈ %1$.1f cups</string>
     <string name="energy_food_reference">About %1$.0f kcal per portion</string>
     <string name="energy_food_note">Each is a separate comparison, not a sum. Energy varies with portion size and preparation; these are visual references only.</string>
-    <string name="energy_method">Estimated from mechanical work at assumed 24% human efficiency; the range is not a guaranteed error bound. Resting and zero-power expenditure are not modelled separately; this is not total daily expenditure.</string>
+    <string name="energy_method" formatted="false">Estimated from mechanical work at assumed 24% human efficiency; the range is not a guaranteed error bound. Resting and zero-power expenditure are not modelled separately; this is not total daily expenditure.</string>
     <string name="workout_library">Workouts</string>
     <string name="workout_recovery">Recovery 30</string>
     <string name="workout_endurance">Endurance 45</string>

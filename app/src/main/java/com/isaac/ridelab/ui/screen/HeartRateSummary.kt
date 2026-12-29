@@ -23,10 +23,7 @@ import kotlinx.coroutines.delay
 
 @Composable
 internal fun HeartRateSummary(state: HeartRateState, connect: (DiscoveredDevice) -> Unit, disconnect: () -> Unit) {
-    var now by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
-    LaunchedEffect(state.isActive) {
-        while (state.isActive) { now = SystemClock.elapsedRealtime(); delay(1_000) }
-    }
+    val now = rememberLifecycleNow(enabled = state.isActive)
     Card(Modifier.fillMaxWidth().testTag("heart_rate_summary")) {
         Column(Modifier.padding(12.dp)) {
             Text(stringResource(R.string.hr_source, state.device?.let { it.name ?: stringResource(R.string.unnamed_device) }
@@ -46,7 +43,7 @@ internal fun HeartRateSummary(state: HeartRateState, connect: (DiscoveredDevice)
             if (state.discoveryComplete && (!state.serviceFound || !state.measurementFound)) Text(stringResource(R.string.hr_missing))
             state.issue?.let { issue ->
                 Text(stringResource(when (issue.reason) {
-                    GattFailure.PERMISSION_REQUIRED -> R.string.gatt_permission_error
+                    GattFailure.PERMISSION_REQUIRED -> gattPermissionErrorResource()
                     GattFailure.BLUETOOTH_UNAVAILABLE -> R.string.gatt_bluetooth_error
                     GattFailure.CONNECT_FAILED -> R.string.gatt_connect_error
                     GattFailure.CONNECTION_LOST -> R.string.gatt_connection_lost

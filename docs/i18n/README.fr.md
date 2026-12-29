@@ -48,7 +48,7 @@ Le X2 MAX testé utilise Cycling Power et FE-C, sans FTMS. Si les deux commandes
 
 ## Prise en main
 
-1. Utilisez Android 12+ (API 31) avec BLE. Installez l’APK s’il est proposé dans [Releases](https://github.com/JigenDaisuke66/RideLab/releases), sinon lancez le code avec Android Studio. Un AAB ne s’installe pas directement comme un APK.
+1. Utilisez Android 11+ (API 30) avec BLE. Installez l’APK s’il est proposé dans [Releases](https://github.com/JigenDaisuke66/RideLab/releases), sinon lancez le code avec Android Studio. Un AAB ne s’installe pas directement comme un APK.
 2. Activez Bluetooth et autorisez les appareils à proximité. Sélectionnez séparément le home trainer et le capteur cardiaque.
 3. Vérifiez les valeurs, puis renseignez éventuellement FTP et poids. Vous pouvez les laisser vides. Le test FTP initial est disponible sur les appareils pris en charge ; enregistrer son résultat exige une confirmation.
 4. Démarrez la sortie et autorisez les notifications. Appliquez explicitement les objectifs ERG manuels ; consultez l’Historique après avoir terminé.

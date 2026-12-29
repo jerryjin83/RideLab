@@ -11,7 +11,10 @@
     <string name="scan_scanning">検索中…</string>
     <string name="scan_finished">検索を停止しました。再検索して一覧を更新できます。</string>
     <string name="scan_permission_required">検索には「付近のデバイス」権限が必要です。案内が出ない場合はアプリ設定で許可してください。</string>
+    <string name="scan_location_permission_required">Bluetooth デバイスを検索するには位置情報の権限が必要です。案内が出ない場合はアプリ設定で許可してください。</string>
     <string name="scan_bluetooth_off">検索するには Bluetooth をオンにしてください。</string>
+    <string name="scan_location_required">Android 11 では、Bluetooth デバイスをスキャンするために位置情報サービスをオンにする必要があります。</string>
+    <string name="open_location_settings">位置情報設定を開く</string>
     <string name="scan_unsupported">この端末では Bluetooth LE を使用できません。</string>
     <string name="scan_failed">Bluetooth 検索に失敗しました。少し待って再試行してください。</string>
     <string name="scan_error_code">Bluetooth エラーコード：%1$d</string>
@@ -41,6 +44,7 @@
     <string name="gatt_failed">接続または GATT 操作に失敗</string>
     <string name="foreground_connection_note">ライド開始後はアプリ切替や画面ロックでも接続を維持します。一時停止・終了後も接続は続きます。最初のライド開始前はアプリを離れるとプレビュー接続を切断します。</string>
     <string name="gatt_permission_error">Bluetooth 権限がありません。アプリ設定で付近のデバイスを許可し、再接続してください。</string>
+    <string name="gatt_permission_error_android11">Bluetooth の権限がありません。Bluetooth がオンで、アプリ設定で RideLab に Bluetooth の使用が許可されていることを確認してから再接続してください。</string>
     <string name="gatt_bluetooth_error">Bluetooth を使用できません。オンにして再接続してください。</string>
     <string name="gatt_connect_error">接続失敗。デバイスを起動し、他のアプリから切断して再試行してください。</string>
     <string name="gatt_connection_lost">接続が失われました。再接続してください。</string>

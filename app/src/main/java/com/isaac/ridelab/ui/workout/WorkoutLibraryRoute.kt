@@ -49,6 +49,7 @@ import com.isaac.ridelab.ui.screen.workoutTime
 import com.isaac.ridelab.ui.theme.RideColors
 import com.isaac.ridelab.ui.theme.RideLabCard
 import com.isaac.ridelab.ui.theme.RideLabTopBar
+import com.isaac.ridelab.ui.theme.LocalRideDisplayProfile
 import com.isaac.ridelab.workout.*
 
 private enum class WorkoutFilter { ALL, BUILT_IN, IMPORTED, CYCLINGCLAW }
@@ -118,6 +119,7 @@ internal fun WorkoutCatalogScreen(
     var confirmStart by rememberSaveable { mutableStateOf(false) }
     var deleteKey by rememberSaveable { mutableStateOf<String?>(null) }
     val view = LocalView.current
+    val eInk = LocalRideDisplayProfile.current.isEInk
 
     val definition = remember(workouts, selectedKey) { workouts.firstOrNull { it.key == selectedKey } }
     val deleteDefinition = remember(workouts, deleteKey) { workouts.firstOrNull { it.key == deleteKey } }
@@ -251,7 +253,19 @@ internal fun WorkoutCatalogScreen(
                     }
                 }
             )
-        }
+        },
+        bottomBar = {
+            definition?.let { workout ->
+                WorkoutDetailStartBar(
+                    definition = workout,
+                    ftp = ftp,
+                    trainerReady = trainerReady,
+                    allowed = allowed,
+                    onSettings = settings,
+                    onStart = { confirmStart = true },
+                )
+            }
+        },
     ) { innerPadding ->
         LazyColumn(
             Modifier.fillMaxSize().padding(innerPadding),
@@ -397,36 +411,6 @@ internal fun WorkoutCatalogScreen(
                         }
                     }
                 }
-                item {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (definition.requiresFtp && ftp.ftp == null) {
-                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text(stringResource(R.string.workout_ftp_required),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.error,
-                                    modifier = Modifier.weight(1f))
-                                TextButton(onClick = settings) { Text(stringResource(R.string.ftp_settings)) }
-                            }
-                        }
-                        if (!trainerReady) {
-                            Text(stringResource(R.string.workout_trainer_required),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        Button(
-                            enabled = allowed,
-                            onClick = { confirmStart = true },
-                            modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp),
-                            shape = RoundedCornerShape(16.dp)
-                        ) {
-                            Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(20.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text(stringResource(R.string.workout_start), fontWeight = FontWeight.SemiBold,
-                                style = MaterialTheme.typography.titleMedium)
-                        }
-                    }
-                }
                 definition.steps.forEachIndexed { index, step ->
                     item {
                         RideLabCard(Modifier.fillMaxWidth(), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp)) {
@@ -453,10 +437,11 @@ internal fun WorkoutCatalogScreen(
                                 if (step.targetCadence != null || step.cues.isNotEmpty()) {
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                                         step.targetCadence?.let { rpm ->
+                                            val cadenceColor = if (eInk) MaterialTheme.colorScheme.primary else RideColors.cadence
                                             Surface(
                                                 shape = CircleShape,
-                                                color = RideColors.cadence.copy(alpha = 0.14f),
-                                                border = BorderStroke(1.dp, RideColors.cadence.copy(alpha = 0.28f))
+                                                color = cadenceColor.copy(alpha = 0.14f),
+                                                border = BorderStroke(1.dp, cadenceColor.copy(alpha = 0.28f))
                                             ) {
                                                 Row(
                                                     Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
@@ -464,13 +449,13 @@ internal fun WorkoutCatalogScreen(
                                                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                                                 ) {
                                                     Icon(Icons.Rounded.Speed, contentDescription = null,
-                                                        modifier = Modifier.size(13.dp), tint = RideColors.cadence)
+                                                        modifier = Modifier.size(13.dp), tint = cadenceColor)
                                                     Text(
-                                                        stringResource(R.string.cadence_value, rpm),
+                                                        stringResource(R.string.cadence_value, rpm.toDouble()),
                                                         style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                                                         fontWeight = FontWeight.SemiBold,
                                                         fontFamily = FontFamily.Monospace,
-                                                        color = RideColors.cadence
+                                                        color = cadenceColor
                                                     )
                                                 }
                                             }
@@ -491,6 +476,63 @@ internal fun WorkoutCatalogScreen(
                             }
                         }
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun WorkoutDetailStartBar(
+    definition: WorkoutDefinition,
+    ftp: FtpState,
+    trainerReady: Boolean,
+    allowed: Boolean,
+    onSettings: () -> Unit,
+    onStart: () -> Unit,
+) {
+    Surface(color = MaterialTheme.colorScheme.background) {
+        Column(Modifier.fillMaxWidth()) {
+            HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f))
+            Column(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (definition.requiresFtp && ftp.ftp == null) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            stringResource(R.string.workout_ftp_required),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.weight(1f),
+                        )
+                        TextButton(onClick = onSettings) { Text(stringResource(R.string.ftp_settings)) }
+                    }
+                }
+                if (!trainerReady) {
+                    Text(
+                        stringResource(R.string.workout_trainer_required),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Button(
+                    enabled = allowed,
+                    onClick = onStart,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp),
+                    shape = MaterialTheme.shapes.medium,
+                ) {
+                    Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(20.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        stringResource(R.string.workout_start),
+                        fontWeight = FontWeight.SemiBold,
+                        style = MaterialTheme.typography.titleMedium,
+                    )
                 }
             }
         }

@@ -11,7 +11,10 @@
     <string name="scan_scanning">Recherche…</string>
     <string name="scan_finished">Recherche arrêtée. Relancez-la pour actualiser.</string>
     <string name="scan_permission_required">Autorisez les appareils à proximité. Si aucune demande ne paraît, activez cette autorisation dans les paramètres.</string>
+    <string name="scan_location_permission_required">Autorisez l’autorisation Localisation pour rechercher des appareils Bluetooth. Si la demande n’apparaît plus, activez-la dans les paramètres de l’application.</string>
     <string name="scan_bluetooth_off">Activez le Bluetooth pour rechercher.</string>
+    <string name="scan_location_required">Android 11 exige que les services de localisation soient activés pour rechercher des appareils Bluetooth.</string>
+    <string name="open_location_settings">Ouvrir les paramètres de localisation</string>
     <string name="scan_unsupported">Bluetooth LE indisponible sur cet appareil.</string>
     <string name="scan_failed">Échec de la recherche Bluetooth. Patientez et réessayez.</string>
     <string name="scan_error_code">Code d’erreur Bluetooth : %1$d</string>
@@ -41,6 +44,7 @@
     <string name="gatt_failed">Échec de connexion ou d’opération GATT</string>
     <string name="foreground_connection_note">Après le départ, les connexions restent actives lors du changement d’application, du verrouillage, de la pause ou de la fin. Avant la première sortie, quitter l’application déconnecte les appareils en aperçu.</string>
     <string name="gatt_permission_error">Autorisation Bluetooth manquante. Autorisez les appareils à proximité puis reconnectez.</string>
+    <string name="gatt_permission_error_android11">L’autorisation Bluetooth est manquante. Vérifiez que Bluetooth est activé et que RideLab est autorisé à l’utiliser dans les paramètres de l’application, puis réessayez la connexion.</string>
     <string name="gatt_bluetooth_error">Bluetooth indisponible. Activez-le puis reconnectez.</string>
     <string name="gatt_connect_error">Échec de connexion. Réveillez l’appareil et déconnectez-le des autres applications avant de réessayer.</string>
     <string name="gatt_connection_lost">Connexion perdue. Reconnectez l’appareil.</string>
