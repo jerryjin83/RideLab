@@ -497,6 +497,10 @@ class RideRecordingService : Service() {
             if (workoutState.value.phase == WorkoutPhase.COMPLETED) endRide()
         }
     }
+    fun setWorkoutTargetDispatchEnabled(enabled: Boolean) {
+        workout.setTargetDispatchEnabled(enabled, rideClock())
+        Log.i("RideLabWorkout", "Target dispatch enabled=$enabled phase=${workoutState.value.phase}")
+    }
     fun endWorkout() { endRide() }
 
     fun uiHidden() {

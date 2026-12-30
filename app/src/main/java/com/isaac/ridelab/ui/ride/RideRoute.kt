@@ -21,7 +21,8 @@ data class RideUiState(val trainer: GattDeviceState, val heartRate: HeartRateSta
 
 /** Navigation/platform actions stay supplied by the shell/Activity. */
 class RideNavigationActions(val start: () -> Unit, val appSettings: () -> Unit,
-    val ftpSettings: () -> Unit)
+    val ftpSettings: () -> Unit, val screenFlipped: Boolean = false,
+    val onScreenFlipChanged: (Boolean) -> Unit = {})
 
 /** Route is the single ViewModel-to-presentation adapter. No BLE or persistence ownership. */
 @Composable
@@ -40,7 +41,11 @@ internal fun RideRoute(state: RideUiState, devices: DevicesViewModel, erg: ErgTa
         ergTarget = state.erg, editTarget = erg::edit, rememberApplied = erg::rememberApplied,
         workout = state.workout, pauseWorkout = devices::pauseWorkout,
         resumeWorkout = devices::resumeWorkout, skipWorkout = devices::skipWorkout,
-        endWorkout = devices::endWorkout, rampResult = state.rampResult, ftp = state.profile,
+        endWorkout = devices::endWorkout,
+        targetDispatchChanged = devices::setWorkoutTargetDispatchEnabled,
+        screenFlipped = navigation.screenFlipped,
+        screenFlipChanged = navigation.onScreenFlipChanged,
+        rampResult = state.rampResult, ftp = state.profile,
         acceptRamp = devices::acceptRampResult, keepRamp = devices::keepRampResult,
         ftpSettings = navigation.ftpSettings, pauseRide = devices::pauseRide, resumeRide = devices::resumeRide,
         liveTrend = trend, simulatedRoute = simulatedRoute, streetViewState = streetView,

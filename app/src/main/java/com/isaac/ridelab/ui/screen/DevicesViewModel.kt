@@ -53,6 +53,7 @@ class DevicesViewModel(application: Application) : AndroidViewModel(application)
     fun resumeWorkout() { service?.resumeWorkout() }
     fun skipWorkout() { service?.skipWorkout() }
     fun endWorkout() { service?.endWorkout() }
+    fun setWorkoutTargetDispatchEnabled(enabled: Boolean) { service?.setWorkoutTargetDispatchEnabled(enabled) }
     fun keepRampResult() { rampReview.keep() }
     fun acceptRampResult() { scope.launch {
         try { rampReview.accept() }

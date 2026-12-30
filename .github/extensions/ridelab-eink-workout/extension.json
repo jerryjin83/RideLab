@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "initialization": "module",
+  "canvases": [
+    {
+      "id": "ridelab-eink-workout-preview",
+      "displayName": "RideLab E-Ink Workout UI",
+      "description": "Compares two monochrome planned-workout ride screens for the XTEINK S4.",
+      "actions": [
+        {
+          "name": "select_scheme",
+          "description": "Selects a proposed workout screen for comparison.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "scheme": {
+                "type": "string",
+                "enum": ["a", "b"]
+              }
+            },
+            "required": ["scheme"]
+          }
+        }
+      ]
+    }
+  ]
+}

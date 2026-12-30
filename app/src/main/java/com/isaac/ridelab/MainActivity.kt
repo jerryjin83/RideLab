@@ -8,6 +8,7 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.Build
 import android.content.pm.PackageManager
+import android.content.pm.ActivityInfo
 import androidx.core.content.ContextCompat
 import android.provider.Settings
 import android.util.Log
@@ -154,7 +155,8 @@ class MainActivity : ComponentActivity() {
                         )
                     },
                     connectPowerMeter1 = ::onPowerMeter1Selected,
-                    connectPowerMeter2 = ::onPowerMeter2Selected)
+                    connectPowerMeter2 = ::onPowerMeter2Selected,
+                    setWorkoutOrientation = ::setWorkoutOrientation)
             }
         }
         handleWorkoutImportIntent(intent)
@@ -228,6 +230,14 @@ class MainActivity : ComponentActivity() {
 
     private fun requestBluetoothPermissions() {
         permissions.launch(BluetoothPermissionPolicy.runtimePermissions())
+    }
+
+    private fun setWorkoutOrientation(reversePortrait: Boolean?) {
+        requestedOrientation = when (reversePortrait) {
+            true -> ActivityInfo.SCREEN_ORIENTATION_REVERSE_PORTRAIT
+            false -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+            null -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        }
     }
 
     internal fun onDeviceSelected(selected: DiscoveredDevice) {

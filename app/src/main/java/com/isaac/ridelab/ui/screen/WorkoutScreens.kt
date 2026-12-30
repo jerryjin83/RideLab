@@ -368,7 +368,12 @@ internal fun WorkoutProfileBar(
             x += w + gap
         }
         cursorX?.let { cx ->
-            drawLine(cursorColor, Offset(cx, 0f), Offset(cx, size.height), strokeWidth = 2.dp.toPx())
+            if (eInk) {
+                drawLine(Color.Black, Offset(cx, 0f), Offset(cx, size.height), strokeWidth = 4.dp.toPx())
+                drawLine(Color.White, Offset(cx, 0f), Offset(cx, size.height), strokeWidth = 2.dp.toPx())
+            } else {
+                drawLine(cursorColor, Offset(cx, 0f), Offset(cx, size.height), strokeWidth = 2.dp.toPx())
+            }
         }
     }
 }

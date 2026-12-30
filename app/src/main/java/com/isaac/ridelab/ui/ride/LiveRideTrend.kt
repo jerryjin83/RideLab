@@ -3,8 +3,13 @@ package com.isaac.ridelab.ui.ride
 import com.isaac.ridelab.data.model.*
 import com.isaac.ridelab.service.*
 import com.isaac.ridelab.ui.chart.*
+import kotlin.math.roundToInt
 
-data class LiveTrendState(val charts: RideCharts = buildRideCharts(emptyList()), val startMillis: Long = 0)
+data class LiveTrendState(
+    val charts: RideCharts = buildRideCharts(emptyList()),
+    val startMillis: Long = 0,
+    val trainerPower3SecondAverageWatts: Int? = null,
+)
 
 /** Bounded UI-only history. Never writes samples or owns ride timing. */
 class LiveRideTrend {
@@ -31,6 +36,15 @@ class LiveRideTrend {
         while (samples.size > 302 || samples.first().elapsedMillis < elapsed - 300_000) samples.removeFirst()
         return state()
     }
-    private fun state() = LiveTrendState(buildRideCharts(samples.toList()),
-        samples.lastOrNull()?.elapsedMillis?.minus(300_000)?.coerceAtLeast(0) ?: 0)
+    private fun state(): LiveTrendState {
+        val latestElapsed = samples.lastOrNull()?.elapsedMillis
+        val recentPower = if (latestElapsed == null) emptyList() else samples.asReversed()
+            .takeWhile { it.elapsedMillis >= latestElapsed - 3_000 && it.trainerPowerWatts != null }
+            .mapNotNull { it.trainerPowerWatts }
+        return LiveTrendState(
+            charts = buildRideCharts(samples.toList()),
+            startMillis = latestElapsed?.minus(300_000)?.coerceAtLeast(0) ?: 0,
+            trainerPower3SecondAverageWatts = recentPower.takeIf { it.isNotEmpty() }?.average()?.roundToInt(),
+        )
+    }
 }

@@ -70,7 +70,8 @@ fun AppShell(devices: DevicesViewModel, history: HistoryViewModel, ftp: FtpViewM
     cyclingClawModel: CyclingClawViewModel,
     cyclingClawContent: @Composable () -> Unit = {},
     connectPowerMeter1: (DiscoveredDevice) -> Unit = {},
-    connectPowerMeter2: (DiscoveredDevice) -> Unit = {}) {
+    connectPowerMeter2: (DiscoveredDevice) -> Unit = {},
+    setWorkoutOrientation: (Boolean?) -> Unit = {}) {
     val eInk = LocalRideDisplayProfile.current.isEInk
     val overlayPreferences by appearanceModel.overlayPreferences.collectAsState()
     val appearance by appearanceModel.state.collectAsState()
@@ -87,6 +88,7 @@ fun AppShell(devices: DevicesViewModel, history: HistoryViewModel, ftp: FtpViewM
     var deviceList by rememberSaveable { mutableStateOf(false) }
     var picker by rememberSaveable { mutableStateOf<Int?>(null) }
     var calendarRideSessionId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var screenFlipped by rememberSaveable { mutableStateOf(false) }
     val holder = rememberSaveableStateHolder()
     val trainer by devices.trainerState.collectAsStateWithLifecycle()
     val hr by devices.heartRateState.collectAsStateWithLifecycle()
@@ -181,6 +183,13 @@ fun AppShell(devices: DevicesViewModel, history: HistoryViewModel, ftp: FtpViewM
         }
     }
     val workout by devices.workoutState.collectAsStateWithLifecycle()
+    val eInkWorkoutActive = eInk && destination == Destination.RIDE && ride.ongoing &&
+        workout.phase in setOf(com.isaac.ridelab.workout.WorkoutPhase.ACTIVE,
+            com.isaac.ridelab.workout.WorkoutPhase.PAUSED) && workout.definition != null
+    LaunchedEffect(eInkWorkoutActive, screenFlipped) {
+        setWorkoutOrientation(if (eInkWorkoutActive) screenFlipped else null)
+        if (!eInkWorkoutActive && screenFlipped) screenFlipped = false
+    }
     val libraryRequested by (workoutLibrary?.libraryRequested ?: remember { MutableStateFlow(false) }).collectAsState()
     LaunchedEffect(libraryRequested) {
         if (libraryRequested) {
@@ -350,7 +359,8 @@ fun AppShell(devices: DevicesViewModel, history: HistoryViewModel, ftp: FtpViewM
                     RideUiState(trainer, hr, ride, ready, ergState, workout, rampResult, ftpState,
                         powerMeter1 = powerMeter1, powerMeter2 = powerMeter2,
                         ergAssist = ergAssistState), devices, erg,
-                    RideNavigationActions(startRide, appSettings, { destination = Destination.SETTINGS }), modifier,
+                    RideNavigationActions(startRide, appSettings, { destination = Destination.SETTINGS },
+                        screenFlipped, { screenFlipped = it }), modifier,
                     simulatedRoute = routeState.activeRoute?.takeIf { it.summary.id == ride.simulatedRoute?.id },
                     streetView = routeState.streetView,
                     loadRouteTile = routeModel::loadTile,

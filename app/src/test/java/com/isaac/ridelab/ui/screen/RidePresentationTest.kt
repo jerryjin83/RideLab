@@ -15,4 +15,8 @@ class RidePresentationTest {
         for (state in listOf(ConnectionState.DISCONNECTED, ConnectionState.CONNECTING, ConnectionState.DISCOVERING, ConnectionState.FAILED)) assertFalse(state.readyForRide())
         for (state in listOf(ConnectionState.CONNECTED, ConnectionState.SUBSCRIBING, ConnectionState.STREAMING)) assertTrue(state.readyForRide())
     }
+    @Test fun eInkWorkoutTargetShowsFivePercentPowerBand() {
+        assertEquals(228..252, workoutTargetDisplayRange(240))
+        assertEquals(47..53, workoutTargetDisplayRange(50))
+    }
 }

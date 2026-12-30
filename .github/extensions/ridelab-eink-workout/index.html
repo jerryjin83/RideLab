@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>RideLab S4 Workout UI</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #d8d8d8; color: #111; font-family: system-ui, "Microsoft YaHei", sans-serif; }
+    .toolbar { position: sticky; top: 0; z-index: 2; display:flex; gap:8px; padding:10px; background:#fff; border-bottom:2px solid #111; }
+    button { min-height:44px; border:2px solid #111; background:#fff; color:#111; font-weight:700; }
+    button[aria-pressed="true"] { background:#111; color:#fff; }
+    main { display:grid; grid-template-columns:1fr 1fr; gap:16px; padding:16px; }
+    section { background:#fff; border:2px solid #111; padding:8px; min-width:0; }
+    h1,h2 { margin:8px 0; }
+    h1 { font-size:20px; }
+    h2 { font-size:16px; }
+    .preview-shell { position:relative; width:480px; max-width:100%; margin:auto; }
+    .device { width:480px; max-width:100%; height:auto; display:block; border:1px solid #777; background:#fff; cursor:pointer; }
+    .control-backdrop { position:absolute; inset:0; z-index:3; display:flex; align-items:flex-end; padding:18px; background:rgba(0,0,0,.12); }
+    .control-backdrop[hidden] { display:none; }
+    .control-panel { width:100%; border:3px solid #111; background:#fff; box-shadow:8px 8px 0 #111; }
+    .control-header { min-height:48px; display:flex; align-items:center; justify-content:space-between; border-bottom:2px solid #111; padding:8px 12px; }
+    .control-header strong { font-size:20px; }
+    .control-close { min-width:44px; padding:0 10px; }
+    .control-actions { display:grid; grid-template-columns:1fr 1fr; }
+    .control-actions button { min-height:72px; border:0; border-right:2px solid #111; border-radius:0; font-size:18px; }
+    .control-actions button:last-child { border-right:0; }
+    .control-actions button.active { background:#111; color:#fff; }
+    .erg-row { min-height:64px; display:flex; align-items:center; justify-content:space-between; border-top:2px solid #111; padding:8px 12px; }
+    .erg-row label { font-size:18px; font-weight:700; }
+    .erg-switch { width:68px; height:44px; border:2px solid #111; background:#fff; padding:4px; display:flex; align-items:center; }
+    .erg-switch::after { content:""; width:32px; height:32px; border:2px solid #111; background:#fff; transition:none; }
+    .erg-switch[aria-checked="true"] { background:#111; justify-content:flex-end; }
+    .erg-switch[aria-checked="true"]::after { border-color:#fff; background:#fff; }
+    .notes { font-size:13px; line-height:1.55; }
+    @media (max-width:1050px) { main { grid-template-columns:1fr; } }
+  </style>
+</head>
+<body>
+  <div class="toolbar" role="toolbar" aria-label="方案选择">
+    <button id="all" aria-pressed="true">并排对比</button>
+    <button id="a" aria-pressed="false">方案 C</button>
+    <button id="b" aria-pressed="false">方案 D</button>
+  </div>
+  <main id="main">
+    <section data-scheme="a">
+      <h1>方案 C：Wahoo 等宽行列型</h1>
+      <div class="preview-shell">
+        <img class="device" src="/artifacts/scheme-a.svg" alt="方案C 480×800墨水屏骑行课程界面，点击屏幕显示控制浮动层" tabindex="0" role="button" aria-haspopup="dialog">
+      </div>
+      <p class="notes">等宽左右列、细黑线分割、课程游标为实心竖线。适合高对比快速读取。</p>
+    </section>
+    <section data-scheme="b">
+      <h1>方案 D：课程优先行列型</h1>
+      <div class="preview-shell">
+        <img class="device" src="/artifacts/scheme-b.svg" alt="方案D 480×800墨水屏骑行课程界面，点击屏幕显示控制浮动层" tabindex="0" role="button" aria-haspopup="dialog">
+      </div>
+      <p class="notes">强化课程总览与区间数值，实时指标保持同一行列网格。</p>
+    </section>
+  </main>
+  <script>
+    const sections = [...document.querySelectorAll("section")];
+    function select(mode) {
+      document.querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", String(b.id === mode)));
+      sections.forEach(s => s.hidden = mode !== "all" && s.dataset.scheme !== mode);
+    }
+    document.querySelector("#all").onclick = () => select("all");
+    document.querySelector("#a").onclick = () => select("a");
+    document.querySelector("#b").onclick = () => select("b");
+
+    document.querySelectorAll(".preview-shell").forEach((shell, shellIndex) => {
+      const device = shell.querySelector(".device");
+      const backdrop = document.createElement("div");
+      backdrop.className = "control-backdrop";
+      backdrop.hidden = true;
+      backdrop.innerHTML = `
+        <div class="control-panel" role="dialog" aria-modal="false" aria-label="课程控制">
+          <div class="control-header">
+            <strong>课程控制</strong>
+            <button class="control-close" type="button" aria-label="关闭控制浮动层">关闭</button>
+          </div>
+          <div class="control-actions">
+            <button class="pause-control" type="button" aria-pressed="false">暂停课程</button>
+            <button class="stop-control" type="button">停止课程</button>
+          </div>
+          <div class="erg-row">
+            <label id="erg-label-${shellIndex}">ERG 模式</label>
+            <button class="erg-switch" type="button" role="switch" aria-labelledby="erg-label-${shellIndex}" aria-checked="true"></button>
+          </div>
+        </div>`;
+      shell.appendChild(backdrop);
+
+      const close = () => {
+        backdrop.hidden = true;
+        device.focus();
+      };
+      const open = () => {
+        backdrop.hidden = false;
+        backdrop.querySelector(".control-close").focus();
+      };
+      device.addEventListener("click", open);
+      device.addEventListener("keydown", event => {
+        if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
+          open();
+        }
+      });
+      backdrop.querySelector(".control-close").addEventListener("click", close);
+      backdrop.addEventListener("click", event => {
+        if (event.target === backdrop) close();
+      });
+      const pause = backdrop.querySelector(".pause-control");
+      pause.addEventListener("click", () => {
+        const paused = pause.getAttribute("aria-pressed") !== "true";
+        pause.setAttribute("aria-pressed", String(paused));
+        pause.classList.toggle("active", paused);
+        pause.textContent = paused ? "继续课程" : "暂停课程";
+      });
+      backdrop.querySelector(".stop-control").addEventListener("click", event => {
+        event.currentTarget.classList.toggle("active");
+        event.currentTarget.textContent = event.currentTarget.classList.contains("active") ? "已停止" : "停止课程";
+      });
+      const erg = backdrop.querySelector(".erg-switch");
+      erg.addEventListener("click", () => {
+        const enabled = erg.getAttribute("aria-checked") !== "true";
+        erg.setAttribute("aria-checked", String(enabled));
+      });
+      backdrop.addEventListener("keydown", event => {
+        if (event.key === "Escape") close();
+      });
+    });
+  </script>
+</body>
+</html>

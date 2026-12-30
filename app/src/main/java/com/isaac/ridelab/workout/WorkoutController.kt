@@ -13,6 +13,7 @@ data class WorkoutState(
     val stepIndex: Int = 0,
     val step: WorkoutStep? = null,
     val targetWatts: Int? = null,
+    val targetDispatchEnabled: Boolean = true,
     val stepElapsedMs: Long = 0,
     val elapsedMs: Long = 0,
     val nextStep: WorkoutStep? = null,
@@ -58,6 +59,13 @@ class WorkoutController(private val profile: TrainerErgProfile, private val send
         mutable.value = WorkoutState(WorkoutPhase.PREPARING, definition)
         return true
     }
+    fun setTargetDispatchEnabled(enabled: Boolean, now: Long) {
+        val s = state.value
+        if (s.phase !in setOf(WorkoutPhase.ACTIVE, WorkoutPhase.PAUSED) ||
+            s.targetDispatchEnabled == enabled) return
+        mutable.value = s.copy(targetDispatchEnabled = enabled)
+        if (enabled && s.phase == WorkoutPhase.ACTIVE) dispatch(s.targetWatts, now, force = true)
+    }
     fun fail(issue: WorkoutIssue) { mutable.value = state.value.copy(phase = WorkoutPhase.ERROR, issue = issue) }
 
     fun start(ftpSnapshot: Int?, now: Long, origin: Long): Boolean {
@@ -90,6 +98,7 @@ class WorkoutController(private val profile: TrainerErgProfile, private val send
         dispatch(target, now, force)
     }
     private fun dispatch(target: Int?, now: Long, force: Boolean = false) {
+        if (!state.value.targetDispatchEnabled) return
         if (target == null || !force && target == lastSent) return
         lastCommandAt = now
         if (send(target)) lastSent = target else controlFailed(now)
