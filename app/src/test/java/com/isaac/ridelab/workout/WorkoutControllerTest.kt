@@ -142,6 +142,31 @@ class WorkoutControllerTest {
         (1..19).forEach { e.tick(it * 1000L) }
         assertEquals(listOf(100), sent)
     }
+    @Test fun disablingTargetDispatchKeepsWorkoutRunningAndReenableAppliesCurrentTarget() {
+        val sent = mutableListOf<Int>()
+        val e = start(definition(step(10, 100), step(10, 150)), sent)
+        e.setTargetDispatchEnabled(false, 1000)
+        e.tick(12_000)
+        assertEquals(WorkoutPhase.ACTIVE, e.state.value.phase)
+        assertFalse(e.state.value.targetDispatchEnabled)
+        assertEquals(1, e.state.value.stepIndex)
+        assertEquals(listOf(100), sent)
+
+        e.setTargetDispatchEnabled(true, 12_000)
+        assertEquals(listOf(100, 150), sent)
+        assertTrue(e.state.value.targetDispatchEnabled)
+    }
+
+    @Test fun enablingTargetDispatchWhilePausedWaitsUntilWorkoutResumes() {
+        val sent = mutableListOf<Int>()
+        val e = start(definition(step(10, 100)), sent)
+        e.pause(1000)
+        e.setTargetDispatchEnabled(false, 1000)
+        e.setTargetDispatchEnabled(true, 2000)
+        assertEquals(listOf(100), sent)
+        e.resume(2000, true)
+        assertEquals(listOf(100, 100), sent)
+    }
     @Test fun disconnectRequiresExplicitResumeAndDoesNotCatchUp() {
         val sent = mutableListOf<Int>()
         val e = start(definition(step(10, 100), step(10, 150)), sent)

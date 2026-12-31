@@ -156,6 +156,9 @@ fun RideScreen(
     workout: WorkoutState = WorkoutState(),
     pauseWorkout: () -> Unit = {}, resumeWorkout: () -> Unit = {},
     skipWorkout: () -> Unit = {}, endWorkout: () -> Unit = {},
+    targetDispatchChanged: (Boolean) -> Unit = {},
+    screenFlipped: Boolean = false,
+    screenFlipChanged: (Boolean) -> Unit = {},
     rampResult: RampTestResult? = null, ftp: FtpState = FtpState(),
     acceptRamp: () -> Unit = {}, keepRamp: () -> Unit = {}, ftpSettings: () -> Unit = {},
     pauseRide: () -> Unit = {}, resumeRide: () -> Unit = {},
@@ -236,6 +239,8 @@ fun RideScreen(
     val configuration = androidx.compose.ui.platform.LocalConfiguration.current
     val eInk = LocalRideDisplayProfile.current.isEInk
     val hasWorkout = workout.definition != null
+    val eInkWorkoutLayout = eInk && ride.ongoing &&
+        workout.phase in setOf(WorkoutPhase.ACTIVE, WorkoutPhase.PAUSED) && hasWorkout
     val splitLayout = !eInk && (simulatedRoute != null || hasWorkout) &&
         (configuration.screenWidthDp >= 600 || configuration.screenWidthDp > configuration.screenHeightDp)
     val dataScroll = rememberScrollState()
@@ -446,7 +451,7 @@ fun RideScreen(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         containerColor = MaterialTheme.colorScheme.background,
         bottomBar = {
-            Surface(color = MaterialTheme.colorScheme.background) {
+            if (!eInkWorkoutLayout) Surface(color = MaterialTheme.colorScheme.background) {
                 Column {
                     HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
                     Column(Modifier.padding(horizontal = 20.dp, vertical = 10.dp)) {
@@ -459,7 +464,23 @@ fun RideScreen(
             }
         }
     ) { innerPadding ->
-        if (splitLayout) {
+        if (eInkWorkoutLayout) {
+            EInkWorkoutRideScreen(
+                workout = workout,
+                live = live,
+                liveTrend = liveTrend,
+                noData = noData,
+                flipped = screenFlipped,
+                onFlipChanged = screenFlipChanged,
+                onTargetDispatchChanged = targetDispatchChanged,
+                pauseWorkout = pauseWorkout,
+                resumeWorkout = resumeWorkout,
+                endWorkout = endWorkout,
+                powerMeter1Connected = powerMeter1.connection.readyForRide(),
+                powerMeter2Connected = powerMeter2.connection.readyForRide(),
+                modifier = Modifier.fillMaxSize().padding(innerPadding),
+            )
+        } else if (splitLayout) {
             Row(Modifier.fillMaxSize().padding(innerPadding)) {
                 Column(
                     modifier = Modifier.weight(0.5f).fillMaxHeight()

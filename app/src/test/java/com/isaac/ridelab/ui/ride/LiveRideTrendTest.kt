@@ -27,6 +27,16 @@ class LiveRideTrendTest {
         assertEquals(1, next.charts.power.segments.flatten().size)
         assertEquals(0L, next.charts.endMillis)
     }
+    @Test fun threeSecondPowerAverageUsesRecentContiguousTrainerSamples() {
+        val trend = LiveRideTrend()
+        trend.update(ride, 1000, LiveRideData(trainerPowerWatts = 100))
+        trend.update(ride, 2000, LiveRideData(trainerPowerWatts = 200))
+        val average = trend.update(ride, 3000, LiveRideData(trainerPowerWatts = 301))
+        assertEquals(200, average.trainerPower3SecondAverageWatts)
+
+        val missing = trend.update(ride, 4000, LiveRideData())
+        assertNull(missing.trainerPower3SecondAverageWatts)
+    }
     @Test fun backgroundAndPauseBreakLinesWithoutFabricatedSamples() {
         val trend = LiveRideTrend()
         trend.update(ride, 1000, LiveRideData(100))
