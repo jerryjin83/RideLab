@@ -5,6 +5,8 @@ plugins {
     alias(libs.plugins.kotlin.compose)
 }
 
+val inkEdition = providers.gradleProperty("inkEdition").orNull == "true"
+
 android {
     namespace = "com.isaac.ridelab"
     compileSdk {
@@ -14,7 +16,9 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.isaac.ridelab"
+        applicationId = if (inkEdition) "com.isaac.ridelab.ink" else "com.isaac.ridelab"
+        manifestPlaceholders["appLabel"] =
+            if (inkEdition) "@string/app_name_ink" else "@string/app_name"
         minSdk = 30
         targetSdk = 36
         versionCode = 4

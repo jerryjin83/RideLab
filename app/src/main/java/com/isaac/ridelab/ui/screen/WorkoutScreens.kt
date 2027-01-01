@@ -1,5 +1,6 @@
 package com.isaac.ridelab.ui.screen
 
+import com.isaac.ridelab.ui.theme.RideAlertDialog as AlertDialog
 import android.view.HapticFeedbackConstants
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
@@ -306,20 +307,22 @@ internal fun WorkoutProfileBar(
     definition: WorkoutDefinition,
     modifier: Modifier = Modifier,
     activeStepIndex: Int? = null,
-    activeStepFraction: Float = 0f
+    activeStepFraction: Float = 0f,
+    profileBlocks: List<WorkoutProfileBlock>? = null,
+    powerAxisMaxWatts: Int? = null,
 ) {
-    val blocks = remember(definition) { workoutProfileBlocks(definition) }
+    val blocks = remember(definition, profileBlocks) { profileBlocks ?: workoutProfileBlocks(definition) }
     val totalWeight = remember(blocks) { blocks.sumOf { it.weight.toDouble() }.toFloat().coerceAtLeast(1f) }
-    val maxIntensity = remember(blocks) {
-        maxOf(1.1f, blocks.maxOfOrNull { maxOf(it.startIntensity, it.endIntensity) } ?: 1.1f)
+    val maxIntensity = remember(blocks, powerAxisMaxWatts) {
+        powerAxisMaxWatts?.toFloat() ?: maxOf(
+            1.1f,
+            blocks.maxOfOrNull { maxOf(it.startIntensity, it.endIntensity) } ?: 1.1f,
+        )
     }
     val eInk = LocalRideDisplayProfile.current.isEInk
     // Ink displays get increasing darkness instead of hue; the height still carries intensity.
-    val barColors = if (eInk) listOf(
-        Color(0xFF8C8C8C), Color(0xFF7A7A7A), Color(0xFF666666),
-        Color(0xFF555555), Color(0xFF444444), Color(0xFF111111),
-    ) else RideColors.powerZones
-    val trackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = if (eInk) 0.10f else 0.06f)
+    val barColors = if (eInk) RideColors.eInkChartGrays else RideColors.powerZones
+    val trackColor = if (eInk) Color(0xFFCCCCCC) else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f)
     val cursorColor = MaterialTheme.colorScheme.onSurface
     Canvas(modifier) {
         val gap = if (blocks.size > 40) 0.5.dp.toPx() else 2.dp.toPx()
@@ -329,18 +332,25 @@ internal fun WorkoutProfileBar(
         var cursorX: Float? = null
         blocks.forEachIndexed { idx, block ->
             val w = (block.weight / totalWeight * usableWidth).coerceAtLeast(1.5.dp.toPx())
-            val hStart = ((block.startIntensity / maxIntensity).coerceIn(0.2f, 1f) * size.height)
-            val hEnd = ((block.endIntensity / maxIntensity).coerceIn(0.2f, 1f) * size.height)
+            val minimumHeightFraction = if (powerAxisMaxWatts == null) 0.2f else 0f
+            val hStart = ((block.startIntensity / maxIntensity)
+                .coerceIn(minimumHeightFraction, 1f) * size.height)
+            val hEnd = ((block.endIntensity / maxIntensity)
+                .coerceIn(minimumHeightFraction, 1f) * size.height)
             val avg = (block.startIntensity + block.endIntensity) / 2f
+            val zoneIntensity = if (powerAxisMaxWatts == null) avg else avg / maxIntensity
             val zoneIdx = when {
-                avg < 0.55f -> 0
-                avg < 0.75f -> 1
-                avg < 0.90f -> 2
-                avg < 1.05f -> 3
-                avg < 1.20f -> 4
+                zoneIntensity < 0.55f -> 0
+                zoneIntensity < 0.75f -> 1
+                zoneIntensity < 0.90f -> 2
+                zoneIntensity < 1.05f -> 3
+                zoneIntensity < 1.20f -> 4
                 else -> 5
             }
-            val barColor = barColors.getOrElse(zoneIdx) {
+            val colorIndex = if (eInk) {
+                zoneIdx * (barColors.lastIndex) / 5
+            } else zoneIdx
+            val barColor = barColors.getOrElse(colorIndex) {
                 if (eInk) Color.Black else RideColors.accent
             }
             val alpha = when {
@@ -391,11 +401,12 @@ internal fun WorkoutCourseHud(state: WorkoutState, modifier: Modifier = Modifier
     val overallProgress = if (totalMs > 0L) (state.elapsedMs.toFloat() / totalMs).coerceIn(0f, 1f) else 0f
     Surface(
         modifier = modifier,
-        shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.90f),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)),
+        shape = if (eInk) RoundedCornerShape(4.dp) else RoundedCornerShape(18.dp),
+        color = if (eInk) Color.White else MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.90f),
+        border = BorderStroke(if (eInk) 1.5.dp else 1.dp,
+            if (eInk) Color.Black else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)),
         tonalElevation = 0.dp,
-        shadowElevation = 8.dp,
+        shadowElevation = if (eInk) 0.dp else 8.dp,
     ) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,

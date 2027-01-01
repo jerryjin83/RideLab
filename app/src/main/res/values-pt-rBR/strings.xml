@@ -1,5 +1,8 @@
 <resources>
     <string name="app_name">RideLab</string>
+    <string name="app_name_ink">RideLab INK</string>
+    <string name="ink_mode_title">Modo e-ink</string>
+    <string name="ink_mode_description">Remove sombras e gradientes; usa quatro níveis de cinza e controles de alto contraste.</string>
     <string name="devices_title">Dispositivos</string>
     <string name="home_connected_devices">Dispositivos conectados</string>
     <string name="home_connected_devices_empty">Nenhum dispositivo conectado — toque para conectar</string>
@@ -409,6 +412,32 @@
     <string name="workout_index">Etapa atual %1$d / %2$d</string>
     <string name="workout_target">Potência alvo do treino</string>
     <string name="workout_remaining">Tempo restante da etapa</string>
+    <string name="eink_target_power_label">Potência alvo</string>
+    <string name="eink_power_3s_average_label">Média de 3 s</string>
+    <string name="eink_power_meter_1_label">Medidor de potência 1</string>
+    <string name="eink_power_meter_2_label">Medidor de potência 2</string>
+    <string name="eink_cadence_label">Cadência</string>
+    <string name="eink_heart_rate_label">Frequência cardíaca</string>
+    <string name="eink_interval_remaining_label">Contagem regressiva do intervalo</string>
+    <string name="eink_interval_count_label">Intervalo atual</string>
+    <string name="eink_total_remaining_label">Tempo total restante</string>
+    <string name="eink_speed_label">Velocidade</string>
+    <string name="eink_course_overview">Resumo do treino</string>
+    <string name="eink_course_time_summary">Concluído %1$s · Total %2$s</string>
+    <string name="eink_unit_rpm">rpm</string>
+    <string name="eink_unit_bpm">bpm</string>
+    <string name="eink_unit_kmh">km/h</string>
+    <string name="eink_power_range">%1$d–%2$d</string>
+    <string name="eink_interval_count">%1$d / %2$d</string>
+    <string name="eink_ramp_interval_count">Estágio %1$d</string>
+    <string name="eink_cadence_number">%1$.0f</string>
+    <string name="eink_speed_number">%1$.1f</string>
+    <string name="eink_open_controls">Abrir controles do treino</string>
+    <string name="eink_show_ride_controls">Mostrar controles da pedalada</string>
+    <string name="eink_workout_controls">Controles do treino</string>
+    <string name="eink_target_dispatch_title">Controle de objetivo ERG</string>
+    <string name="eink_target_dispatch_note">Ao desativar, novas metas deixam de ser enviadas e a resistência aplicada é mantida. Ao ativar, a meta atual é reaplicada.</string>
+    <string name="eink_flip_screen">Virar a tela de cabeça para baixo</string>
     <string name="workout_elapsed">Tempo ativo do treino</string>
     <string name="workout_next">Próxima: %1$s · %2$s · %3$s</string>
     <string name="workout_disconnected">Rolo indisponível; treino pausado. Retome explicitamente após reconectar.</string>
@@ -835,4 +864,9 @@
     <string name="raw_data_live">Ao vivo</string>
     <string name="raw_data_empty">Ainda não há dados ao vivo. Eles aparecerão depois de conectar um dispositivo ou iniciar um pedal.</string>
     <string name="raw_data_count">Últimas %1$d entradas</string>
+    <string name="eink_free_ride_title">Pedalada livre</string>
+    <string name="eink_current_power_label">Potência atual</string>
+    <string name="eink_ride_summary_title">Resumo da pedalada</string>
+    <string name="eink_ride_elapsed_label">Tempo de pedalada</string>
+    <string name="eink_distance_label">Distância</string>
 </resources>

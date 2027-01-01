@@ -1,5 +1,6 @@
 package com.isaac.ridelab.ui.screen
 
+import com.isaac.ridelab.ui.theme.RideAlertDialog as AlertDialog
 import android.os.Build
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.shape.CircleShape
@@ -24,8 +25,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.graphics.Color
 import android.view.HapticFeedbackConstants
 import com.isaac.ridelab.ui.theme.RideColors
+import com.isaac.ridelab.ui.theme.InkActionButton
+import com.isaac.ridelab.ui.theme.LocalRideDisplayProfile
 import com.isaac.ridelab.ui.theme.StatusPill
 import com.isaac.ridelab.R
 import com.isaac.ridelab.ble.BleScanState
@@ -76,6 +80,7 @@ internal fun DevicePicker(role: Int, scan: BleScanState, selected: String?, acti
         pickerDevices(scan.devices, deviceRole, showUnknown)
     }
     val devices = scanned
+    val eInk = LocalRideDisplayProfile.current.isEInk
     AlertDialog(onDismissRequest = close, title = { Text(stringResource(role), fontWeight = FontWeight.SemiBold) }, text = {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -93,9 +98,9 @@ internal fun DevicePicker(role: Int, scan: BleScanState, selected: String?, acti
                     else -> R.string.ui_choose_hint
                 }), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            if (scan.status == ScanStatus.PERMISSION_REQUIRED) TextButton(onClick = appSettings) { Text(stringResource(R.string.open_app_settings)) }
-            if (scan.status == ScanStatus.BLUETOOTH_OFF) TextButton(onClick = bluetoothSettings) { Text(stringResource(R.string.open_bluetooth_settings)) }
-            if (scan.status == ScanStatus.LOCATION_REQUIRED) TextButton(onClick = locationSettings) { Text(stringResource(R.string.open_location_settings)) }
+            if (scan.status == ScanStatus.PERMISSION_REQUIRED) PickerDialogAction(R.string.open_app_settings, appSettings)
+            if (scan.status == ScanStatus.BLUETOOTH_OFF) PickerDialogAction(R.string.open_bluetooth_settings, bluetoothSettings)
+            if (scan.status == ScanStatus.LOCATION_REQUIRED) PickerDialogAction(R.string.open_location_settings, locationSettings)
             Row(Modifier.fillMaxWidth().toggleable(
                     value = showUnknown, role = Role.Switch,
                     onValueChange = { showUnknown = it },
@@ -125,10 +130,11 @@ internal fun DevicePicker(role: Int, scan: BleScanState, selected: String?, acti
                         onClick = { view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK); connect(device); close() },
                         enabled = !isCurrent,
                         shape = RoundedCornerShape(14.dp),
-                        color = if (isCurrent) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
+                        color = if (eInk) Color.White else if (isCurrent) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
                             else MaterialTheme.colorScheme.surfaceContainerLow,
-                        border = BorderStroke(1.dp, if (isCurrent) MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)
-                            else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.1f)),
+                        border = if (eInk) BorderStroke(2.dp, Color.Black)
+                            else BorderStroke(1.dp, if (isCurrent) MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)
+                                else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.1f)),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(
@@ -170,9 +176,27 @@ internal fun DevicePicker(role: Int, scan: BleScanState, selected: String?, acti
             }
         }
     }, confirmButton = {
-        FilledTonalButton(onClick = if (scan.status == ScanStatus.SCANNING) stop else start,
-            enabled = scan.status !in setOf(ScanStatus.UNSUPPORTED, ScanStatus.BLUETOOTH_OFF)) {
-            Text(stringResource(if (scan.status == ScanStatus.SCANNING) R.string.stop_scan else R.string.ui_search_devices))
+        val onClick = if (scan.status == ScanStatus.SCANNING) stop else start
+        val enabled = scan.status !in setOf(ScanStatus.UNSUPPORTED, ScanStatus.BLUETOOTH_OFF)
+        if (eInk) {
+            TextButton(onClick = onClick, enabled = enabled) {
+                Text(stringResource(if (scan.status == ScanStatus.SCANNING) R.string.stop_scan else R.string.ui_search_devices))
+            }
+        } else {
+            FilledTonalButton(onClick = onClick, enabled = enabled) {
+                Text(stringResource(if (scan.status == ScanStatus.SCANNING) R.string.stop_scan else R.string.ui_search_devices))
+            }
         }
     }, dismissButton = { TextButton(onClick = close) { Text(stringResource(R.string.history_back)) } })
+}
+
+@Composable
+private fun PickerDialogAction(label: Int, onClick: () -> Unit) {
+    if (LocalRideDisplayProfile.current.isEInk) {
+        InkActionButton(onClick = onClick, filled = false, modifier = Modifier.fillMaxWidth()) {
+            Text(stringResource(label))
+        }
+    } else {
+        TextButton(onClick = onClick) { Text(stringResource(label)) }
+    }
 }

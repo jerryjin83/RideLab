@@ -1,5 +1,8 @@
 <resources xmlns:tools="http://schemas.android.com/tools" tools:locale="zh">
     <string name="app_name">RideLab</string>
+    <string name="app_name_ink">RideLab INK版</string>
+    <string name="ink_mode_title">電子紙模式</string>
+    <string name="ink_mode_description">移除陰影和漸層，使用四級灰階與高對比控制項。</string>
     <string name="devices_title">裝置</string>
     <string name="home_connected_devices">已連接裝置</string>
     <string name="home_connected_devices_empty">暫無已連接裝置，點擊連接裝置</string>
@@ -411,6 +414,32 @@
     <string name="workout_index">當前步驟 %1$d / %2$d</string>
     <string name="workout_target">課程目標功率</string>
     <string name="workout_remaining">本步剩余</string>
+    <string name="eink_target_power_label">目標功率</string>
+    <string name="eink_power_3s_average_label">3 秒平均</string>
+    <string name="eink_power_meter_1_label">外接功率計 1</string>
+    <string name="eink_power_meter_2_label">外接功率計 2</string>
+    <string name="eink_cadence_label">踏頻</string>
+    <string name="eink_heart_rate_label">心率</string>
+    <string name="eink_interval_remaining_label">間歇倒數</string>
+    <string name="eink_interval_count_label">目前間歇</string>
+    <string name="eink_total_remaining_label">總剩餘時間</string>
+    <string name="eink_speed_label">速度</string>
+    <string name="eink_course_overview">課程總覽</string>
+    <string name="eink_course_time_summary">已完成 %1$s · 總計 %2$s</string>
+    <string name="eink_unit_rpm">rpm</string>
+    <string name="eink_unit_bpm">bpm</string>
+    <string name="eink_unit_kmh">km/h</string>
+    <string name="eink_power_range">%1$d–%2$d</string>
+    <string name="eink_interval_count">%1$d / %2$d</string>
+    <string name="eink_ramp_interval_count">第 %1$d 級</string>
+    <string name="eink_cadence_number">%1$.0f</string>
+    <string name="eink_speed_number">%1$.1f</string>
+    <string name="eink_open_controls">開啟訓練控制</string>
+    <string name="eink_show_ride_controls">顯示騎乘控制</string>
+    <string name="eink_workout_controls">訓練控制</string>
+    <string name="eink_target_dispatch_title">ERG 目標控制</string>
+    <string name="eink_target_dispatch_note">關閉後不再下發新目標，已套用阻力維持不變；重新開啟時會套用目前目標。</string>
+    <string name="eink_flip_screen">上下翻轉螢幕</string>
     <string name="workout_elapsed">有效訓練時間</string>
     <string name="workout_next">下一步：%1$s · %2$s · %3$s</string>
     <string name="workout_disconnected">騎乘臺不可用，課程已暫停。連線恢復后請手動恢復訓練。</string>
@@ -837,4 +866,9 @@
     <string name="raw_data_live">即時</string>
     <string name="raw_data_empty">尚無即時資料。連接裝置或開始騎行後會顯示。</string>
     <string name="raw_data_count">最近 %1$d 筆</string>
+    <string name="eink_free_ride_title">自由騎乘</string>
+    <string name="eink_current_power_label">目前功率</string>
+    <string name="eink_ride_summary_title">騎乘總覽</string>
+    <string name="eink_ride_elapsed_label">騎乘時間</string>
+    <string name="eink_distance_label">距離</string>
 </resources>

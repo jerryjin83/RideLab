@@ -1,5 +1,6 @@
 package com.isaac.ridelab.ui.screen
 
+import com.isaac.ridelab.ui.theme.RideAlertDialog as AlertDialog
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.animateFloatAsState

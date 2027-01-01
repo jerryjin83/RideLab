@@ -1,5 +1,6 @@
 package com.isaac.ridelab.ui.screen
 
+import com.isaac.ridelab.ui.theme.RideAlertDialog as AlertDialog
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -15,6 +16,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.isaac.ridelab.R
 import com.isaac.ridelab.analytics.BodyWeight
+import com.isaac.ridelab.ui.theme.LocalRideDisplayProfile
 
 @Composable
 internal fun WeightDialog(state: FtpState, save: (Double?) -> Unit, close: () -> Unit) {
@@ -35,6 +37,16 @@ internal fun WeightDialog(state: FtpState, save: (Double?) -> Unit, close: () ->
             if (state.failed) Text(stringResource(R.string.weight_error), style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.error)
         } },
-        confirmButton = { FilledTonalButton(enabled = state.loaded && valid, onClick = { save(parsed) }) { Text(stringResource(R.string.ftp_save)) } },
+        confirmButton = {
+            if (LocalRideDisplayProfile.current.isEInk) {
+                TextButton(enabled = state.loaded && valid, onClick = { save(parsed) }) {
+                    Text(stringResource(R.string.ftp_save))
+                }
+            } else {
+                FilledTonalButton(enabled = state.loaded && valid, onClick = { save(parsed) }) {
+                    Text(stringResource(R.string.ftp_save))
+                }
+            }
+        },
         dismissButton = { TextButton(onClick = close) { Text(stringResource(R.string.erg_cancel)) } })
 }

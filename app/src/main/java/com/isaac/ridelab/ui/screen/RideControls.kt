@@ -23,7 +23,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.material3.AlertDialog
 import androidx.compose.ui.platform.LocalView
 import android.view.HapticFeedbackConstants
 import androidx.compose.ui.Alignment
@@ -35,6 +34,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.isaac.ridelab.R
 import com.isaac.ridelab.service.*
+import com.isaac.ridelab.ui.theme.InkActionButton
+import com.isaac.ridelab.ui.theme.LocalRideDisplayProfile
+import com.isaac.ridelab.ui.theme.RideAlertDialog as AlertDialog
 import kotlinx.coroutines.delay
 
 
@@ -50,16 +52,26 @@ internal fun RideControls(
 ) {
     var confirmEnd by rememberSaveable { mutableStateOf(false) }
     val view = LocalView.current
+    val eInk = LocalRideDisplayProfile.current.isEInk
     if (confirmEnd && state.ongoing) {
         AlertDialog(onDismissRequest = { confirmEnd = false },
             title = { Text(stringResource(R.string.ride_end)) },
             text = { Text(stringResource(R.string.ui_end_confirm)) },
-            confirmButton = { TextButton(onClick = {
-                confirmEnd = false
-                view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
-                end()
-            }) { Text(stringResource(R.string.ride_end), color = MaterialTheme.colorScheme.error) } },
-            dismissButton = { TextButton(onClick = { confirmEnd = false }) { Text(stringResource(R.string.erg_cancel)) } })
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmEnd = false
+                    view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
+                    end()
+                }) {
+                    Text(
+                        stringResource(R.string.ride_end),
+                        color = if (eInk) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.error,
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmEnd = false }) { Text(stringResource(R.string.erg_cancel)) }
+            })
     }
     val now = rememberLifecycleNow(enabled = showElapsed && state.phase == RidePhase.ACTIVE)
 
@@ -102,7 +114,17 @@ internal fun RideControls(
 
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             if (state.ongoing) {
-                Button(onClick = { if (state.phase == RidePhase.PAUSED) resume() else pause() },
+                if (eInk) InkActionButton(
+                    onClick = { if (state.phase == RidePhase.PAUSED) resume() else pause() },
+                    enabled = ready,
+                    modifier = Modifier.weight(1f).heightIn(min = 52.dp),
+                ) {
+                    Icon(if (state.phase == RidePhase.PAUSED) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
+                        contentDescription = null, modifier = Modifier.size(20.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(stringResource(if (state.phase == RidePhase.PAUSED) R.string.ride_resume else R.string.ride_pause),
+                        fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
+                } else Button(onClick = { if (state.phase == RidePhase.PAUSED) resume() else pause() },
                     enabled = ready, modifier = Modifier.weight(1f).heightIn(min = 52.dp),
                     shape = RoundedCornerShape(16.dp)) {
                     Icon(if (state.phase == RidePhase.PAUSED) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
@@ -112,13 +134,25 @@ internal fun RideControls(
                         fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
                 }
             }
-            Button(
-                onClick = {
-                    if (state.ongoing) confirmEnd = true else {
-                        view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
-                        start()
-                    }
-                },
+            val onStartOrEnd = {
+                if (state.ongoing) confirmEnd = true else {
+                    view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
+                    start()
+                }
+            }
+            if (eInk) InkActionButton(
+                onClick = onStartOrEnd,
+                enabled = ready && state.phase !in setOf(RidePhase.STARTING, RidePhase.STOPPING),
+                modifier = Modifier.weight(1f).heightIn(min = 52.dp),
+            ) {
+                Icon(if (state.ongoing) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
+                    contentDescription = null, modifier = Modifier.size(20.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(stringResource(if (state.ongoing) R.string.ride_end else R.string.ride_start),
+                    style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Center)
+            } else Button(
+                onClick = onStartOrEnd,
                 enabled = ready && state.phase !in setOf(RidePhase.STARTING, RidePhase.STOPPING),
                 modifier = Modifier.weight(1f).heightIn(min = 52.dp),
                 shape = RoundedCornerShape(16.dp),
@@ -162,5 +196,75 @@ internal fun RideControls(
                 }
             }
         }
+
     }
+}
+
+@Composable
+internal fun EInkRideControlsDialog(
+    state: RideState,
+    ready: Boolean,
+    pause: () -> Unit,
+    resume: () -> Unit,
+    end: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var confirmingEnd by rememberSaveable { mutableStateOf(false) }
+    val paused = state.phase == RidePhase.PAUSED
+    AlertDialog(
+        onDismissRequest = {
+            if (confirmingEnd) confirmingEnd = false else onDismiss()
+        },
+        title = {
+            Text(stringResource(if (confirmingEnd) R.string.ride_end else R.string.ui_ride))
+        },
+        text = {
+            if (confirmingEnd) {
+                Text(stringResource(R.string.ui_end_confirm))
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        stringResource(if (paused) R.string.ride_paused else R.string.ride_active),
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    InkActionButton(
+                        onClick = {
+                            if (paused) resume() else pause()
+                            onDismiss()
+                        },
+                        enabled = ready,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                    ) {
+                        Text(stringResource(if (paused) R.string.ride_resume else R.string.ride_pause))
+                    }
+                    InkActionButton(
+                        onClick = { confirmingEnd = true },
+                        enabled = ready,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                    ) {
+                        Text(stringResource(R.string.ride_end))
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            if (confirmingEnd) {
+                TextButton(onClick = {
+                    confirmingEnd = false
+                    end()
+                    onDismiss()
+                }) {
+                    Text(stringResource(R.string.ride_end))
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = {
+                if (confirmingEnd) confirmingEnd = false else onDismiss()
+            }) {
+                Text(stringResource(R.string.erg_cancel))
+            }
+        },
+    )
 }

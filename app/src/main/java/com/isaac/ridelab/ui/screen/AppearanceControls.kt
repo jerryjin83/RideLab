@@ -1,6 +1,7 @@
 package com.isaac.ridelab.ui.screen
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.*
@@ -8,6 +9,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.isaac.ridelab.R
@@ -27,7 +29,7 @@ internal fun AppearanceControls(appearance: Appearance, onAction: (AppearanceAct
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             ThemeMode.entries.forEach { mode ->
-                FilterChip(selected = appearance.mode == mode,
+                EInkAwareFilterChip(selected = appearance.mode == mode,
                     onClick = { onAction(AppearanceAction.Mode(mode)) }, modifier = Modifier.weight(1f),
                     label = { Text(stringResource(when (mode) {
                         ThemeMode.LIGHT -> R.string.theme_mode_light
@@ -45,15 +47,52 @@ internal fun AppearanceControls(appearance: Appearance, onAction: (AppearanceAct
 
 @Composable
 private fun PalettePicker(selected: ThemePalette?, choose: (ThemePalette) -> Unit) {
+    val eInk = LocalRideDisplayProfile.current.isEInk
     ThemePalette.entries.chunked(3).forEach { palettes ->
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             palettes.forEach { palette ->
-                FilterChip(selected = selected == palette, onClick = { choose(palette) },
+                EInkAwareFilterChip(selected = selected == palette, onClick = { choose(palette) },
                     label = { Text(stringResource(palette.title)) },
-                    leadingIcon = { Box(Modifier.size(12.dp).background(palette.accentColor, CircleShape)) },
+                    leadingIcon = {
+                        Box(Modifier.size(12.dp).background(if (eInk) Color.Black else palette.accentColor, CircleShape))
+                    },
                     modifier = Modifier.weight(1f))
             }
             repeat(3 - palettes.size) { Spacer(Modifier.weight(1f)) }
         }
+    }
+}
+
+@Composable
+private fun EInkAwareFilterChip(
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    label: @Composable () -> Unit,
+    leadingIcon: (@Composable () -> Unit)? = null,
+) {
+    if (LocalRideDisplayProfile.current.isEInk) {
+        FilterChip(
+            selected = selected,
+            onClick = onClick,
+            modifier = modifier,
+            label = label,
+            leadingIcon = leadingIcon,
+            colors = FilterChipDefaults.filterChipColors(
+                containerColor = Color.White,
+                labelColor = Color.Black,
+                selectedContainerColor = Color.White,
+                selectedLabelColor = Color.Black,
+            ),
+            border = BorderStroke(2.dp, Color.Black),
+        )
+    } else {
+        FilterChip(
+            selected = selected,
+            onClick = onClick,
+            modifier = modifier,
+            label = label,
+            leadingIcon = leadingIcon,
+        )
     }
 }

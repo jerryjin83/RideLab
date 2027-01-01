@@ -23,4 +23,13 @@ class AppearanceActionTest {
         assertNull(changed.overlayPalette)
         assertEquals(ThemeMode.SYSTEM, changed.mode)
     }
+
+    @Test fun inkModeActionDoesNotChangeOtherAppearancePreferences() {
+        val initial = Appearance(theme = ThemePalette.BLUE, mode = ThemeMode.DARK)
+        val enabled = initial.changedBy(AppearanceAction.InkMode(true))
+        assertTrue(enabled.inkMode == true)
+        assertEquals(ThemePalette.BLUE, enabled.theme)
+        assertEquals(ThemeMode.DARK, enabled.mode)
+        assertEquals(initial, enabled.changedBy(AppearanceAction.InkMode(null)))
+    }
 }

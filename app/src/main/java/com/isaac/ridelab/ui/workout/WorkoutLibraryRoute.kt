@@ -1,5 +1,6 @@
 package com.isaac.ridelab.ui.workout
 
+import com.isaac.ridelab.ui.theme.RideAlertDialog as AlertDialog
 import android.view.HapticFeedbackConstants
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult

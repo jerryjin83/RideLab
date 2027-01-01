@@ -26,6 +26,12 @@ object RideColors {
     val heartRate = Color(0xFFFF7A84)
     val cadence = Color(0xFFE6B85C)
 
+    /** Extra shades are reserved for plots, where adjacent series need separation. */
+    val eInkChartGrays = listOf(
+        Color(0xFFEEEEEE), Color(0xFFD8D8D8), Color(0xFFBFBFBF), Color(0xFFA3A3A3),
+        Color(0xFF858585), Color(0xFF686868), Color(0xFF4A4A4A), Color(0xFF2C2C2C),
+    )
+
     /** Display-only colors for the existing seven power zones (Z1..Z7). */
     val powerZones = listOf(
         Color(0xFF8FA3B5), Color(0xFF4FA3F7), Color(0xFF3CC57A), Color(0xFFF2C744),

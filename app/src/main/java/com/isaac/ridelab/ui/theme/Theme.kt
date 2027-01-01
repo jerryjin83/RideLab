@@ -72,30 +72,34 @@ fun rideColorScheme(palette: ThemePalette, dark: Boolean): ColorScheme {
 
 private val EInkColors = lightColorScheme(
     primary = Color.Black, onPrimary = Color.White,
-    primaryContainer = Color(0xFFE6E6E6), onPrimaryContainer = Color.Black,
-    secondary = Color.Black, onSecondary = Color.White,
-    secondaryContainer = Color(0xFFEDEDED), onSecondaryContainer = Color.Black,
+    primaryContainer = Color(0xFFCCCCCC), onPrimaryContainer = Color.Black,
+    secondary = Color(0xFF555555), onSecondary = Color.White,
+    secondaryContainer = Color(0xFFCCCCCC), onSecondaryContainer = Color.Black,
     tertiary = Color.Black, onTertiary = Color.White,
     background = Color.White, onBackground = Color.Black,
     surface = Color.White, onSurface = Color.Black,
-    surfaceVariant = Color(0xFFF2F2F2), onSurfaceVariant = Color(0xFF333333),
+    surfaceVariant = Color(0xFFCCCCCC), onSurfaceVariant = Color(0xFF555555),
     surfaceContainer = Color.White, surfaceContainerLowest = Color.White,
-    surfaceContainerLow = Color.White, surfaceContainerHigh = Color(0xFFF2F2F2),
-    surfaceContainerHighest = Color(0xFFE8E8E8),
-    outline = Color.Black, outlineVariant = Color(0xFF666666),
+    surfaceContainerLow = Color.White, surfaceContainerHigh = Color(0xFFCCCCCC),
+    surfaceContainerHighest = Color(0xFFCCCCCC),
+    outline = Color.Black, outlineVariant = Color(0xFF555555),
     error = Color.Black, onError = Color.White,
-    errorContainer = Color(0xFFE8E8E8), onErrorContainer = Color.Black,
+    errorContainer = Color(0xFFCCCCCC), onErrorContainer = Color.Black,
     scrim = Color.Black)
 
 @Composable
 fun RideLabTheme(content: @Composable () -> Unit) {
     val context = LocalContext.current
-    val profile = remember {
+    val deviceProfile = remember {
         RideDisplayProfileDetector.profile(
             Build.MANUFACTURER.orEmpty(), Build.MODEL.orEmpty(), Build.DEVICE.orEmpty(),
+            inkEdition = context.packageName == "com.isaac.ridelab.ink",
         )
     }
     val (appearance, _) = rememberAppearance()
+    val profile = remember(deviceProfile, appearance.inkMode) {
+        deviceProfile.copy(isEInk = appearance.inkMode ?: deviceProfile.isEInk)
+    }
     val dark = !profile.isEInk && when (appearance.mode) {
         ThemeMode.LIGHT -> false
         ThemeMode.DARK -> true

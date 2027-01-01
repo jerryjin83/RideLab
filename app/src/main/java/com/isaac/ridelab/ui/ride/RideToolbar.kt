@@ -16,6 +16,7 @@ import com.isaac.ridelab.R
 import com.isaac.ridelab.data.repository.OverlayPreferences
 import com.isaac.ridelab.ui.overlay.RideOverlayState
 import com.isaac.ridelab.ui.shared.OverlaySettingsDialog
+import com.isaac.ridelab.ui.theme.RideAlertDialog as AlertDialog
 
 /** Compact platform-action entry points; no ride state or connection ownership. */
 @Composable

@@ -33,6 +33,7 @@ import com.isaac.ridelab.analytics.*
 import com.isaac.ridelab.ui.theme.RideColors
 import com.isaac.ridelab.ui.theme.RideLabCard
 import com.isaac.ridelab.ui.theme.StatusPill
+import com.isaac.ridelab.ui.theme.LocalRideDisplayProfile
 import kotlin.math.roundToInt
 
 private val durationLabels = listOf(R.string.effort_5s, R.string.effort_15s, R.string.effort_30s, R.string.effort_1m, R.string.effort_5m, R.string.effort_20m, R.string.effort_60m)
@@ -177,11 +178,12 @@ internal fun DetailDistributionPanel(analysis: PowerAnalysis?, insights: RideIns
  */
 @Composable
 internal fun PowerPeakPanel(analysis: PowerAnalysis, weight: Double?) {
+    val eInk = LocalRideDisplayProfile.current.isEInk
     val noData = stringResource(R.string.history_no_data)
     val values = analysis.efforts.map { it.watts }
     val high = maxOf(1.0, values.filterNotNull().maxOrNull() ?: 1.0)
     val color = MaterialTheme.colorScheme.primary
-    val grid = MaterialTheme.colorScheme.onSurface.copy(alpha = .08f)
+    val grid = if (eInk) Color(0xFFCCCCCC) else MaterialTheme.colorScheme.onSurface.copy(alpha = .08f)
     val surface = MaterialTheme.colorScheme.surfaceContainerLowest
     var selectedIdx by remember(analysis) { mutableStateOf<Int?>(null) }
 
@@ -246,7 +248,7 @@ internal fun PowerPeakPanel(analysis: PowerAnalysis, weight: Double?) {
                     val y = margin + fraction * usableH
                     drawLine(grid, Offset(margin, y), Offset(size.width - margin, y), 1.dp.toPx())
                 }
-                val fillBrush = Brush.verticalGradient(
+                val fillBrush = if (eInk) null else Brush.verticalGradient(
                     colors = listOf(color.copy(alpha = .28f), color.copy(alpha = 0f)),
                     startY = margin, endY = size.height - margin
                 )
@@ -259,7 +261,8 @@ internal fun PowerPeakPanel(analysis: PowerAnalysis, weight: Double?) {
                             lineTo(run.last().x, size.height - margin)
                             close()
                         }
-                        drawPath(fill, fillBrush)
+                        if (eInk) drawPath(fill, RideColors.eInkChartGrays.first())
+                        else fillBrush?.let { drawPath(fill, it) }
                     }
                     run = mutableListOf()
                 }
@@ -276,13 +279,14 @@ internal fun PowerPeakPanel(analysis: PowerAnalysis, weight: Double?) {
                         val p = point(i, watts)
                         val isSelected = selectedIdx == i
                         if (isSelected) {
-                            drawLine(color.copy(alpha = 0.55f), Offset(p.x, margin), Offset(p.x, size.height - margin),
+                            drawLine(if (eInk) RideColors.eInkChartGrays.last() else color.copy(alpha = 0.55f),
+                                Offset(p.x, margin), Offset(p.x, size.height - margin),
                                 strokeWidth = 1.4.dp.toPx(), pathEffect = dashEffect)
-                            drawCircle(color.copy(alpha = 0.3f), 11.dp.toPx(), p)
+                            if (!eInk) drawCircle(color.copy(alpha = 0.3f), 11.dp.toPx(), p)
                             drawCircle(color, 5.5.dp.toPx(), p)
                             drawCircle(surface, 2.2.dp.toPx(), p)
                         } else {
-                            drawCircle(color.copy(alpha = 0.22f), 7.5.dp.toPx(), p)
+                            if (!eInk) drawCircle(color.copy(alpha = 0.22f), 7.5.dp.toPx(), p)
                             drawCircle(color, 4.dp.toPx(), p)
                             drawCircle(surface, 1.8.dp.toPx(), p)
                         }

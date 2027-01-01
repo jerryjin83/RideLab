@@ -30,6 +30,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.isaac.ridelab.R
 import com.isaac.ridelab.ui.theme.RideColors
+import com.isaac.ridelab.ui.theme.LocalRideDisplayProfile
 import kotlin.math.abs
 
 /** Presentation descriptor for one channel inside [MultiSeriesRideChart]. */
@@ -55,8 +56,14 @@ fun MultiSeriesRideChart(
     startMillis: Long = 0L,
     modifier: Modifier = Modifier
 ) {
-    val prepared = remember(tracks) {
-        tracks.map { track ->
+    val eInk = LocalRideDisplayProfile.current.isEInk
+    val chartTracks = remember(tracks, eInk) {
+        if (eInk) tracks.mapIndexed { index, track ->
+            track.copy(color = RideColors.eInkChartGrays[index % RideColors.eInkChartGrays.size])
+        } else tracks
+    }
+    val prepared = remember(chartTracks) {
+        chartTracks.map { track ->
             val pts = track.series.segments.flatten()
             val low = minOf(0.0, pts.minOfOrNull { it.value } ?: 0.0)
             val dataMax = pts.maxOfOrNull { it.value } ?: 1.0
@@ -78,10 +85,10 @@ fun MultiSeriesRideChart(
         }
     }
 
-    val grid = MaterialTheme.colorScheme.onSurface.copy(alpha = .08f)
-    val cursorColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
+    val grid = if (eInk) Color(0xFFCCCCCC) else MaterialTheme.colorScheme.onSurface.copy(alpha = .08f)
+    val cursorColor = if (eInk) Color(0xFF555555) else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
     val surface = MaterialTheme.colorScheme.surfaceContainerLowest
-    val refColor = RideColors.cadence
+    val refColor = if (eInk) RideColors.eInkChartGrays.last() else RideColors.cadence
     val singleTrack = prepared.size == 1
 
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -218,7 +225,7 @@ fun MultiSeriesRideChart(
                         )
                     }
 
-                    val fillBrush = if (pt.track.filled) {
+                    val fillBrush = if (pt.track.filled && !eInk) {
                         Brush.verticalGradient(
                             colors = listOf(pt.track.color.copy(alpha = .26f), pt.track.color.copy(alpha = 0f)),
                             startY = pad, endY = size.height - pad
@@ -234,7 +241,15 @@ fun MultiSeriesRideChart(
                                 val p = pos(point)
                                 if (i == 0) path.moveTo(p.x, p.y) else path.lineTo(p.x, p.y)
                             }
-                            if (fillBrush != null) {
+                            if (eInk && pt.track.filled) {
+                                val fill = Path().apply {
+                                    addPath(path)
+                                    lineTo(pos(segment.last()).x, size.height - pad)
+                                    lineTo(pos(segment.first()).x, size.height - pad)
+                                    close()
+                                }
+                                drawPath(fill, RideColors.eInkChartGrays.first())
+                            } else if (fillBrush != null) {
                                 val fill = Path().apply {
                                     addPath(path)
                                     lineTo(pos(segment.last()).x, size.height - pad)

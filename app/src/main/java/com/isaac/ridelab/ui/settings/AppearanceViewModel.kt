@@ -14,6 +14,7 @@ sealed interface AppearanceAction {
     data class Mode(val value: ThemeMode) : AppearanceAction
     data class OverlayPalette(val value: ThemePalette?) : AppearanceAction
     data class Style(val value: OverlayStyle) : AppearanceAction
+    data class InkMode(val enabled: Boolean?) : AppearanceAction
 }
 
 internal fun Appearance.changedBy(action: AppearanceAction): Appearance = when (action) {
@@ -21,6 +22,7 @@ internal fun Appearance.changedBy(action: AppearanceAction): Appearance = when (
     is AppearanceAction.Mode -> copy(mode = action.value)
     is AppearanceAction.OverlayPalette -> copy(overlayPalette = action.value)
     is AppearanceAction.Style -> copy(overlayStyle = action.value)
+    is AppearanceAction.InkMode -> copy(inkMode = action.enabled)
 }
 
 /** UI preferences only. Ride/service state is never copied or controlled here. */
