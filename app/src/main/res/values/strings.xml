@@ -1,5 +1,8 @@
 <resources xmlns:tools="http://schemas.android.com/tools" tools:locale="zh">
     <string name="app_name">RideLab</string>
+    <string name="app_name_ink">RideLab INK版</string>
+    <string name="ink_mode_title">墨水屏模式</string>
+    <string name="ink_mode_description">取消阴影和渐变，使用四级灰阶与高对比控件。</string>
     <string name="devices_title">设备</string>
     <string name="home_connected_devices">已连接设备</string>
     <string name="home_connected_devices_empty">暂无已连接设备，点击连接设备</string>
@@ -411,23 +414,28 @@
     <string name="workout_index">当前步骤 %1$d / %2$d</string>
     <string name="workout_target">课程目标功率</string>
     <string name="workout_remaining">本步剩余</string>
-    <string name="eink_target_power_label">目标功率 W</string>
-    <string name="eink_power_3s_average_label">3秒平均 W</string>
-    <string name="eink_power_meter_1_label">外置功率计 1 W</string>
-    <string name="eink_power_meter_2_label">外置功率计 2 W</string>
-    <string name="eink_cadence_label">踏频 rpm</string>
-    <string name="eink_heart_rate_label">心率 bpm</string>
+    <string name="eink_target_power_label">目标功率</string>
+    <string name="eink_power_3s_average_label">3秒平均</string>
+    <string name="eink_power_meter_1_label">外置功率计 1</string>
+    <string name="eink_power_meter_2_label">外置功率计 2</string>
+    <string name="eink_cadence_label">踏频</string>
+    <string name="eink_heart_rate_label">心率</string>
     <string name="eink_interval_remaining_label">间歇倒计时</string>
     <string name="eink_interval_count_label">当前间歇</string>
     <string name="eink_total_remaining_label">总剩余时间</string>
-    <string name="eink_speed_label">速度 km/h</string>
+    <string name="eink_speed_label">速度</string>
     <string name="eink_course_overview">课程总览</string>
+    <string name="eink_course_time_summary">已完成 %1$s · 总计 %2$s</string>
+    <string name="eink_unit_rpm">rpm</string>
+    <string name="eink_unit_bpm">bpm</string>
+    <string name="eink_unit_kmh">km/h</string>
     <string name="eink_power_range">%1$d–%2$d</string>
     <string name="eink_interval_count">%1$d / %2$d</string>
     <string name="eink_ramp_interval_count">第 %1$d 级</string>
     <string name="eink_cadence_number">%1$.0f</string>
     <string name="eink_speed_number">%1$.1f</string>
     <string name="eink_open_controls">打开训练控制</string>
+    <string name="eink_show_ride_controls">显示骑行控制</string>
     <string name="eink_workout_controls">训练控制</string>
     <string name="eink_target_dispatch_title">ERG 目标控制</string>
     <string name="eink_target_dispatch_note">关闭后不再下发新目标，已应用阻力保持不变；恢复时重新应用当前目标。</string>
@@ -858,4 +866,9 @@
     <string name="raw_data_live">实时</string>
     <string name="raw_data_empty">暂无实时数据。连接设备或开始骑行后会显示。</string>
     <string name="raw_data_count">最近 %1$d 条</string>
+    <string name="eink_free_ride_title">自由骑行</string>
+    <string name="eink_current_power_label">当前功率</string>
+    <string name="eink_ride_summary_title">骑行概览</string>
+    <string name="eink_ride_elapsed_label">骑行时长</string>
+    <string name="eink_distance_label">距离</string>
 </resources>

@@ -1,5 +1,6 @@
 package com.isaac.ridelab.ui.route
 
+import com.isaac.ridelab.ui.theme.RideAlertDialog as AlertDialog
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
@@ -54,6 +55,7 @@ import com.isaac.ridelab.data.model.SimulatedRouteSummary
 import com.isaac.ridelab.ui.theme.RideLabCard
 import com.isaac.ridelab.ui.theme.RideLabTopBar
 import com.isaac.ridelab.ui.theme.LocalRideDisplayProfile
+import com.isaac.ridelab.ui.theme.InkActionButton
 import kotlin.math.roundToInt
 import java.util.Locale
 
@@ -431,6 +433,7 @@ private fun SimulatedRouteStartBar(
     startBlockedReason: Int?,
     onStart: () -> Unit,
 ) {
+    val eInk = LocalRideDisplayProfile.current.isEInk
     Surface(color = MaterialTheme.colorScheme.background) {
         Column(Modifier.fillMaxWidth()) {
             HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f))
@@ -445,12 +448,7 @@ private fun SimulatedRouteStartBar(
                         color = MaterialTheme.colorScheme.error,
                     )
                 }
-                Button(
-                    onClick = onStart,
-                    enabled = startBlockedReason == null,
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp),
-                    shape = MaterialTheme.shapes.medium,
-                ) {
+                val startContent: @Composable RowScope.() -> Unit = {
                     Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(20.dp))
                     Spacer(Modifier.width(6.dp))
                     Text(
@@ -459,6 +457,18 @@ private fun SimulatedRouteStartBar(
                         style = MaterialTheme.typography.titleMedium,
                     )
                 }
+                if (eInk) InkActionButton(
+                    onClick = onStart,
+                    enabled = startBlockedReason == null,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp),
+                    content = startContent,
+                ) else Button(
+                    onClick = onStart,
+                    enabled = startBlockedReason == null,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp),
+                    shape = MaterialTheme.shapes.medium,
+                    content = startContent,
+                )
             }
         }
     }
@@ -609,6 +619,7 @@ private fun RouteElevationProfile(route: SimulatedRoute, modifier: Modifier = Mo
     val shownMin = if (kotlin.math.abs(minElevation) < 0.5) 0.0 else minElevation
     val shownMax = if (kotlin.math.abs(maxElevation) < 0.5) 0.0 else maxElevation
     val total = route.totalDistanceMeters.coerceAtLeast(0.0)
+    val eInk = LocalRideDisplayProfile.current.isEInk
     val primary = MaterialTheme.colorScheme.primary
     var selectedIndex by remember(profile) { mutableIntStateOf(-1) }
     val selected = profile.getOrNull(selectedIndex)
@@ -675,7 +686,8 @@ private fun RouteElevationProfile(route: SimulatedRoute, modifier: Modifier = Mo
                     for (metres in 0..ELEVATION_AXIS_MAX_M.toInt() step 100) {
                         val py = y(metres.toDouble())
                         drawLine(
-                            color = primary.copy(alpha = if (metres % 1000 == 0) 0.18f else 0.06f),
+                            color = if (eInk) Color(0xFFCCCCCC) else
+                                primary.copy(alpha = if (metres % 1000 == 0) 0.18f else 0.06f),
                             start = Offset(0f, py), end = Offset(size.width, py),
                             strokeWidth = (if (metres % 1000 == 0) 1f else 0.5f).dp.toPx()
                         )
@@ -692,10 +704,11 @@ private fun RouteElevationProfile(route: SimulatedRoute, modifier: Modifier = Mo
                         lineTo(x(profile.first().distanceMeters), size.height)
                         close()
                     }
-                    drawPath(fill, brush = Brush.verticalGradient(
-                        listOf(primary.copy(alpha = 0.34f), primary.copy(alpha = 0.02f)),
-                        startY = 0f, endY = size.height
-                    ))
+                    if (eInk) drawPath(fill, color = Color(0xFFCCCCCC))
+                    else drawPath(fill, brush = Brush.verticalGradient(
+                            listOf(primary.copy(alpha = 0.34f), primary.copy(alpha = 0.02f)),
+                            startY = 0f, endY = size.height
+                        ))
                     drawPath(line, color = primary, style = Stroke(
                         width = 2.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round
                     ))
@@ -763,12 +776,14 @@ private fun SimulatedRoutePositionHud(
     position: SimulatedRoutePosition,
     modifier: Modifier = Modifier,
 ) {
+    val eInk = LocalRideDisplayProfile.current.isEInk
     Surface(
         modifier = modifier.widthIn(max = 180.dp),
-        shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
-        tonalElevation = 6.dp,
-        shadowElevation = 4.dp,
+        shape = if (eInk) RoundedCornerShape(4.dp) else RoundedCornerShape(12.dp),
+        color = if (eInk) Color.White else MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
+        border = if (eInk) BorderStroke(1.5.dp, Color.Black) else null,
+        tonalElevation = if (eInk) 0.dp else 6.dp,
+        shadowElevation = if (eInk) 0.dp else 4.dp,
     ) {
         Column(
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
@@ -821,6 +836,7 @@ internal fun SimulatedRideMapPanel(
     val progress = if (route.totalDistanceMeters > 0) ((distanceMeters ?: 0.0) / route.totalDistanceMeters * 100.0)
         .coerceIn(0.0, 100.0).toInt() else 0
     val remaining = ((route.totalDistanceMeters - (distanceMeters ?: 0.0)) / 1000.0).coerceAtLeast(0.0)
+    val eInk = LocalRideDisplayProfile.current.isEInk
     val transformHandler = rememberUpdatedState(onTransform)
     val transformModifier = if (onTransform == null) Modifier else Modifier.pointerInput(Unit) {
         detectTransformGestures { _, pan, zoom, _ ->
@@ -829,11 +845,12 @@ internal fun SimulatedRideMapPanel(
     }
     Surface(
         modifier = modifier,
-        shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.86f),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)),
+        shape = if (eInk) RoundedCornerShape(4.dp) else RoundedCornerShape(18.dp),
+        color = if (eInk) Color.White else MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.86f),
+        border = BorderStroke(if (eInk) 1.5.dp else 1.dp,
+            if (eInk) Color.Black else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)),
         tonalElevation = 0.dp,
-        shadowElevation = 8.dp,
+        shadowElevation = if (eInk) 0.dp else 8.dp,
     ) {
         Column(
             Modifier.padding(10.dp),

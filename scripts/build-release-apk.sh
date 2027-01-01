@@ -6,18 +6,22 @@ cd "$ROOT_DIR"
 
 INSTALL=false
 SKIP_TESTS=false
+INK_EDITION=false
 for arg in "$@"; do
     case "$arg" in
         --install) INSTALL=true ;;
         --skip-tests) SKIP_TESTS=true ;;
+        --ink) INK_EDITION=true ;;
         -h|--help)
             cat <<'USAGE'
-Usage: scripts/build-release-apk.sh [--install] [--skip-tests]
+Usage: scripts/build-release-apk.sh [--ink] [--install] [--skip-tests]
 
 Builds the release APK, runs unit tests by default, and validates package
 metadata, ZIP integrity, alignment, and the signature when release signing is
 configured. --install installs and launches it on one connected Android 11+
 device/emulator. --skip-tests omits the unit-test task.
+--ink builds a separately installable INK edition with application ID
+com.isaac.ridelab.ink and an INK launcher label.
 
 Optional release signing (all four variables are required):
   RIDELAB_RELEASE_STORE_FILE
@@ -101,11 +105,21 @@ if [[ "$SKIP_TESTS" == false ]]; then
     GRADLE_TASKS+=(":app:testDebugUnitTest")
 fi
 GRADLE_TASKS+=(":app:assembleRelease")
+if [[ "$INK_EDITION" == true ]]; then
+    GRADLE_TASKS=("-PinkEdition=true" "${GRADLE_TASKS[@]}")
+    EXPECTED_APPLICATION_ID="com.isaac.ridelab.ink"
+    APK_BASENAME="RideLab-INK"
+else
+    EXPECTED_APPLICATION_ID="com.isaac.ridelab"
+    APK_BASENAME="RideLab"
+fi
 
-echo "Building RideLab release APK..."
+echo "Building ${APK_BASENAME} release APK..."
 sh ./gradlew --no-daemon "${GRADLE_TASKS[@]}"
 
 APK_DIR="$ROOT_DIR/app/build/outputs/apk/release"
+PRESERVED_APK_DIR="$ROOT_DIR/app/build/outputs/ridelab"
+mkdir -p "$PRESERVED_APK_DIR"
 APK_PATH=""
 for candidate in "$APK_DIR/app-release.apk" "$APK_DIR/app-release-unsigned.apk"; do
     if [[ -f "$candidate" ]]; then
@@ -119,7 +133,11 @@ if [[ -z "$APK_PATH" ]]; then
 fi
 
 if [[ "$HAS_RELEASE_SIGNING" == true ]]; then
-    SIGNED_APK="$APK_DIR/RideLab-release-signed.apk"
+    if [[ "$INK_EDITION" == true ]]; then
+        SIGNED_APK="$PRESERVED_APK_DIR/${APK_BASENAME}-release-signed.apk"
+    else
+        SIGNED_APK="$APK_DIR/${APK_BASENAME}-release-signed.apk"
+    fi
     "$BUILD_TOOLS_DIR/apksigner" sign \
         --ks "$RIDELAB_RELEASE_STORE_FILE" \
         --ks-key-alias "$RIDELAB_RELEASE_KEY_ALIAS" \
@@ -129,9 +147,21 @@ if [[ "$HAS_RELEASE_SIGNING" == true ]]; then
     APK_PATH="$SIGNED_APK"
 fi
 
+if [[ "$INK_EDITION" == true ]]; then
+    if [[ "$HAS_RELEASE_SIGNING" != true ]]; then
+        INK_UNSIGNED_APK="$PRESERVED_APK_DIR/RideLab-INK-release-unsigned.apk"
+        cp "$APK_PATH" "$INK_UNSIGNED_APK"
+        APK_PATH="$INK_UNSIGNED_APK"
+    fi
+else
+    if [[ "$APK_PATH" == *-unsigned.apk ]]; then
+        cp "$APK_PATH" "$PRESERVED_APK_DIR/RideLab-release-unsigned.apk"
+    fi
+fi
+
 BADGING="$("$BUILD_TOOLS_DIR/aapt" dump badging "$APK_PATH")"
-printf '%s\n' "$BADGING" | grep -q "^package: name='com.isaac.ridelab'" || {
-    echo "APK package name is not com.isaac.ridelab." >&2
+printf '%s\n' "$BADGING" | grep -q "^package: name='$EXPECTED_APPLICATION_ID'" || {
+    echo "APK package name is not $EXPECTED_APPLICATION_ID." >&2
     exit 1
 }
 printf '%s\n' "$BADGING" | grep -q "sdkVersion:'30'" || {
@@ -160,6 +190,10 @@ else
     "$BUILD_TOOLS_DIR/apksigner" verify --verbose "$APK_PATH"
 fi
 
+if [[ "$INK_EDITION" == true && -f "$PRESERVED_APK_DIR/RideLab-release-unsigned.apk" ]]; then
+    cp "$PRESERVED_APK_DIR/RideLab-release-unsigned.apk" "$APK_DIR/app-release-unsigned.apk"
+fi
+
 echo "APK validation passed:"
 echo "  file: $APK_PATH"
 echo "  $(printf '%s\n' "$BADGING" | grep "^package:" | head -n 1)"
@@ -168,6 +202,6 @@ echo "  size: $(du -h "$APK_PATH" | awk '{print $1}')"
 
 if [[ "$INSTALL" == true ]]; then
     adb install -r "$APK_PATH"
-    adb shell am start -n "com.isaac.ridelab/$LAUNCH_COMPONENT"
+    adb shell am start -n "$EXPECTED_APPLICATION_ID/$LAUNCH_COMPONENT"
     echo "RideLab launch request sent to connected API $DEVICE_API device."
 fi

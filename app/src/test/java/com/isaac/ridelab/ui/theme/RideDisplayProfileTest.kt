@@ -41,6 +41,19 @@ class RideDisplayProfileTest {
     }
 
     @Test
+    fun inkEditionUsesInkPresentationEvenWithoutRecognizedHardwareName() {
+        val profile = RideDisplayProfileDetector.profile(
+            manufacturer = "Unknown",
+            model = "Reader",
+            device = "reader",
+            inkEdition = true,
+        )
+
+        assertTrue(profile.isEInk)
+        assertFalse(profile.motionEnabled)
+    }
+
+    @Test
     fun similarNamesFromOtherDevicesDoNotEnableInkMode() {
         assertFalse(RideDisplayProfileDetector.isXteinkS4("OtherBrand", "S4", "s4"))
         assertFalse(RideDisplayProfileDetector.isXteinkS4("XTEINK", "X4", "x4"))

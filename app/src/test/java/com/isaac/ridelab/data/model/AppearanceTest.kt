@@ -14,6 +14,7 @@ class AppearanceTest {
     @Test fun freshInstallKeepsMintPanelAndFollowsTheme() {
         assertEquals(Appearance(), Appearance.restore(null, null, null))
         assertEquals(ThemePalette.MINT, Appearance().effectiveOverlayPalette)
+        assertNull(Appearance().inkMode)
     }
     @Test fun unknownPreferenceNamesFallBackSafely() {
         assertEquals(Appearance(), Appearance.restore("removed", "invalid", "future"))
@@ -33,5 +34,11 @@ class AppearanceTest {
                 val preference = Appearance(theme, overlay, style)
                 assertEquals(preference, Appearance.restore(theme.name, overlay?.name, style.name))
             }
+    }
+
+    @Test fun inkModeOverrideRoundTripsAndCanFollowDeviceAgain() {
+        assertEquals(false, Appearance.restore(null, null, null, inkMode = false).inkMode)
+        assertEquals(true, Appearance.restore(null, null, null, inkMode = true).inkMode)
+        assertNull(Appearance.restore(null, null, null, inkMode = null).inkMode)
     }
 }

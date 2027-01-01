@@ -1,5 +1,6 @@
 package com.isaac.ridelab.ui.screen
 
+import com.isaac.ridelab.ui.theme.RideAlertDialog as AlertDialog
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background

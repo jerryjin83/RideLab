@@ -23,15 +23,18 @@ import com.isaac.ridelab.R
 import com.isaac.ridelab.ui.chart.ChartPoint
 import com.isaac.ridelab.ui.theme.RideColors
 import com.isaac.ridelab.ui.theme.RideLabCard
+import com.isaac.ridelab.ui.theme.LocalRideDisplayProfile
 
 /** One compact viewport; selecting a metric changes presentation only, never recording. */
 @Composable
 fun LiveRideCharts(state: LiveTrendState) {
     var selected by rememberSaveable { mutableIntStateOf(0) }
+    val eInk = LocalRideDisplayProfile.current.isEInk
     val labels = listOf(R.string.ui_power, R.string.ui_heart_rate, R.string.cadence)
     val titles = listOf(R.string.chart_power, R.string.chart_hr, R.string.chart_cadence)
     val units = listOf(R.string.history_watts, R.string.history_bpm, R.string.history_rpm)
-    val chipColors = listOf(MaterialTheme.colorScheme.primary, RideColors.heartRate, RideColors.cadence)
+    val chipColors = if (eInk) RideColors.eInkChartGrays.take(3) else
+        listOf(MaterialTheme.colorScheme.primary, RideColors.heartRate, RideColors.cadence)
     val series = when (selected) {
         1 -> state.charts.heartRate
         2 -> state.charts.cadence
@@ -75,7 +78,7 @@ fun LiveRideCharts(state: LiveTrendState) {
                     style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = color)
             }
             val description = stringResource(titles[selected])
-            val grid = MaterialTheme.colorScheme.onSurface.copy(alpha = .08f)
+            val grid = if (eInk) Color(0xFFCCCCCC) else MaterialTheme.colorScheme.onSurface.copy(alpha = .08f)
             val surface = MaterialTheme.colorScheme.surfaceContainerLowest
             Box(Modifier.fillMaxWidth().height(if (hasAnyData) 84.dp else 40.dp), contentAlignment = Alignment.Center) {
                 if (points.isEmpty()) Text(stringResource(R.string.value_placeholder),
@@ -90,7 +93,7 @@ fun LiveRideCharts(state: LiveTrendState) {
                         val y = pad + fraction * (size.height - 2 * pad)
                         drawLine(grid, Offset(pad, y), Offset(size.width - pad, y), strokeWidth = 1.dp.toPx())
                     }
-                    val fillBrush = Brush.verticalGradient(
+                    val fillBrush = if (eInk) null else Brush.verticalGradient(
                         colors = listOf(color.copy(alpha = 0.28f), color.copy(alpha = 0.0f)),
                         startY = pad, endY = size.height - pad
                     )
@@ -108,15 +111,15 @@ fun LiveRideCharts(state: LiveTrendState) {
                                 lineTo(position(segment.first()).x, size.height - pad)
                                 close()
                             }
-                            drawPath(fill, fillBrush)
+                            if (eInk) drawPath(fill, RideColors.eInkChartGrays.first())
+                            else fillBrush?.let { drawPath(fill, it) }
                             drawPath(path, color, style = Stroke(2.2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
                         }
                     }
-                    // Highlight latest telemetry point with a glowing beacon
                     points.lastOrNull()?.let { latest ->
                         val p = position(latest)
-                        drawCircle(color.copy(alpha = 0.28f), 7.dp.toPx(), p)
-                        drawCircle(color, 3.5.dp.toPx(), p)
+                        if (!eInk) drawCircle(color.copy(alpha = 0.28f), 7.dp.toPx(), p)
+                        drawCircle(color, if (eInk) 4.dp.toPx() else 3.5.dp.toPx(), p)
                         drawCircle(surface, 1.5.dp.toPx(), p)
                     }
                 }

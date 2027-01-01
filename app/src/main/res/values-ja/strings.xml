@@ -1,5 +1,8 @@
 <resources>
     <string name="app_name">RideLab</string>
+    <string name="app_name_ink">RideLab INK版</string>
+    <string name="ink_mode_title">電子ペーパーモード</string>
+    <string name="ink_mode_description">影とグラデーションをなくし、4段階のグレースケールと高コントラストの操作部を使います。</string>
     <string name="devices_title">デバイス</string>
     <string name="home_connected_devices">接続中のデバイス</string>
     <string name="home_connected_devices_empty">接続中のデバイスはありません。タップして接続</string>
@@ -409,23 +412,28 @@
     <string name="workout_index">ステップ %1$d / %2$d</string>
     <string name="workout_target">ワークアウト目標パワー</string>
     <string name="workout_remaining">ステップ残り時間</string>
-    <string name="eink_target_power_label">目標パワー W</string>
-    <string name="eink_power_3s_average_label">3秒平均 W</string>
-    <string name="eink_power_meter_1_label">外部パワーメーター 1 W</string>
-    <string name="eink_power_meter_2_label">外部パワーメーター 2 W</string>
-    <string name="eink_cadence_label">ケイデンス rpm</string>
-    <string name="eink_heart_rate_label">心拍数 bpm</string>
+    <string name="eink_target_power_label">目標パワー</string>
+    <string name="eink_power_3s_average_label">3秒平均</string>
+    <string name="eink_power_meter_1_label">外部パワーメーター 1</string>
+    <string name="eink_power_meter_2_label">外部パワーメーター 2</string>
+    <string name="eink_cadence_label">ケイデンス</string>
+    <string name="eink_heart_rate_label">心拍数</string>
     <string name="eink_interval_remaining_label">インターバル残り時間</string>
     <string name="eink_interval_count_label">現在のインターバル</string>
     <string name="eink_total_remaining_label">全体の残り時間</string>
-    <string name="eink_speed_label">速度 km/h</string>
+    <string name="eink_speed_label">速度</string>
     <string name="eink_course_overview">コース概要</string>
+    <string name="eink_course_time_summary">経過 %1$s · 合計 %2$s</string>
+    <string name="eink_unit_rpm">rpm</string>
+    <string name="eink_unit_bpm">bpm</string>
+    <string name="eink_unit_kmh">km/h</string>
     <string name="eink_power_range">%1$d–%2$d</string>
     <string name="eink_interval_count">%1$d / %2$d</string>
     <string name="eink_ramp_interval_count">ステージ %1$d</string>
     <string name="eink_cadence_number">%1$.0f</string>
     <string name="eink_speed_number">%1$.1f</string>
     <string name="eink_open_controls">ワークアウト操作を開く</string>
+    <string name="eink_show_ride_controls">ライド操作を表示</string>
     <string name="eink_workout_controls">ワークアウト操作</string>
     <string name="eink_target_dispatch_title">ERG目標制御</string>
     <string name="eink_target_dispatch_note">オフにすると以降の目標を送信しません。適用済み負荷は維持され、オンに戻すと現在の目標を再適用します。</string>
@@ -856,4 +864,9 @@
     <string name="raw_data_live">ライブ</string>
     <string name="raw_data_empty">ライブデータはまだありません。デバイスの接続後またはライド開始後に表示されます。</string>
     <string name="raw_data_count">最新 %1$d 件</string>
+    <string name="eink_free_ride_title">フリーライド</string>
+    <string name="eink_current_power_label">現在のパワー</string>
+    <string name="eink_ride_summary_title">ライド概要</string>
+    <string name="eink_ride_elapsed_label">ライド時間</string>
+    <string name="eink_distance_label">距離</string>
 </resources>

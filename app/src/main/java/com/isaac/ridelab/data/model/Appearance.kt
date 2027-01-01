@@ -10,14 +10,23 @@ data class Appearance(
     val overlayPalette: ThemePalette? = null,
     val overlayStyle: OverlayStyle = OverlayStyle.PANEL,
     val mode: ThemeMode = ThemeMode.LIGHT,
+    val inkMode: Boolean? = null,
 ) {
     val effectiveOverlayPalette get() = overlayPalette ?: theme
 
     companion object {
-        fun restore(theme: String?, overlayPalette: String?, style: String?, mode: String? = null) = Appearance(
+        fun restore(
+            theme: String?,
+            overlayPalette: String?,
+            style: String?,
+            mode: String? = null,
+            inkMode: Boolean? = null,
+        ) = Appearance(
             ThemePalette.entries.firstOrNull { it.name == theme } ?: ThemePalette.MINT,
             ThemePalette.entries.firstOrNull { it.name == overlayPalette },
             OverlayStyle.entries.firstOrNull { it.name == style } ?: OverlayStyle.PANEL,
-            ThemeMode.entries.firstOrNull { it.name == mode } ?: ThemeMode.LIGHT)
+            ThemeMode.entries.firstOrNull { it.name == mode } ?: ThemeMode.LIGHT,
+            inkMode,
+        )
     }
 }

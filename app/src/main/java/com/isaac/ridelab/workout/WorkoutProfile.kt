@@ -32,3 +32,39 @@ fun workoutProfileBlocks(definition: WorkoutDefinition): List<WorkoutProfileBloc
     }
     return base
 }
+
+/** Duration-weighted course profile in watts, when the FTP-dependent targets can be resolved. */
+fun workoutPowerProfileBlocks(
+    definition: WorkoutDefinition,
+    ftpWatts: Int?,
+): List<WorkoutProfileBlock>? {
+    val ftp = ftpWatts?.takeIf { it > 0 }
+    val base = definition.steps.map { step ->
+        val (start, end) = when (val target = step.target) {
+            is WorkoutTarget.FtpPercent -> {
+                val value = ftp ?: return null
+                value * target.fraction to value * target.fraction
+            }
+            is WorkoutTarget.Ramp -> {
+                val value = ftp ?: return null
+                value * target.startFraction to value * target.endFraction
+            }
+            is WorkoutTarget.AbsolutePower -> target.watts.toFloat() to target.watts.toFloat()
+            WorkoutTarget.FreeRide -> {
+                val value = ftp ?: return null
+                value * 0.55f to value * 0.55f
+            }
+        }
+        WorkoutProfileBlock(step.durationSeconds.toFloat(), start.toFloat(), end.toFloat())
+    }.toMutableList()
+
+    if (definition.rampTest) {
+        repeat(5) { stage ->
+            val watts = definition.fixedRamp?.let {
+                it.startWatts + it.incrementWatts * stage
+            } ?: (ftp ?: return null) * (1f + 0.06f * stage)
+            base += WorkoutProfileBlock(90f, watts.toFloat(), watts.toFloat())
+        }
+    }
+    return base
+}

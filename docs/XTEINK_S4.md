@@ -27,15 +27,24 @@ Android 12 runtime permission on API 30.
 
 `ui/theme/RideDisplayProfile.kt` detects an XTEINK device only when the
 manufacturer matches XTEINK (or 阅星瞳/阅星曈) and the model/device contains S4.
-The profile is a static composition local and never enters the BLE or repository
-layers.
+The profile defaults on for that device and for the separate INK app package;
+it can be manually enabled or disabled in Settings. The saved override is
+presentation-only and never enters BLE or ride-recording state.
 
-- Ink mode forces the high-contrast light scheme (white surfaces, black text and
-  borders), regardless of system dark mode or the selected palette.
-- All ink and compact optimisations are enabled only when the device is
-  identified as XTEINK S4. Screen width alone never enables them. On the S4 the
+- Ink mode forces a four-level grayscale light scheme (white, light gray, dark
+  gray and black), regardless of system dark mode or the selected palette.
+  Graphs may use additional gray levels for data separation; other UI surfaces
+  stay within the four-level palette.
+- All ink and compact optimisations are enabled only by S4 auto-detection, the
+  INK app package, or an explicit Settings override. Screen width alone never
+  enables them. On the S4 the
   layout tightens Home spacing and uses an icon-only bottom navigation with
   accessible titles.
+- Controls use clear black borders and invert foreground/background while
+  pressed. Decorative shadows and gradients are omitted in ink mode.
+- Compose dialogs use a pure white surface with a black outline. Dialog action
+  buttons and interactive choices inside dialogs have white backgrounds and
+  explicit black borders; workout-control buttons follow the same rule.
 - Ink mode removes decorative gradients, glow, pulse animations, crossfades,
   reorder animations and colour/size animations on the main paths.
 - Home keeps ride recovery, connected devices/devices entry, start, CyclingClaw
@@ -43,8 +52,15 @@ layers.
   recent-ride card are hidden; those values and history remain available on
   their existing screens.
 - Ride keeps live metrics, ERG/trainer controls, ride controls and workout
-  controls. Live charts, Strava banners, floating simulated maps and the
-  floating course HUD are not composed.
+  controls. While a ride is active, pause/end controls and app navigation are
+  hidden from the persistent layout; tapping the ride screen reveals the
+  controls and navigation. All active rides share the scheme-B header and
+  elastic metric grid. Structured workouts show a bordered course profile with
+  a course-scaled power axis; free rides show ride metrics and a session
+  summary instead of fabricated course data. Power values are not repeated
+  over individual intervals. Live charts,
+  Strava banners, floating simulated maps and the floating course HUD are not
+  composed.
 - History keeps the list, summary, course-structure card and recording details.
   Telemetry, power-distribution, peak-power charts and ride maps are not composed.
 - CyclingClaw calendar cards still show their drawn workout profile; this is a

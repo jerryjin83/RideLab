@@ -1,5 +1,6 @@
 package com.isaac.ridelab.ui.screen
 
+import com.isaac.ridelab.ui.theme.RideAlertDialog as AlertDialog
 import androidx.compose.foundation.layout.*
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.tween
@@ -30,6 +31,7 @@ import com.isaac.ridelab.ui.theme.StatusPill
 import com.isaac.ridelab.ui.theme.RideLabCard
 import com.isaac.ridelab.ui.theme.RideLabTopBar
 import com.isaac.ridelab.ui.theme.LocalRideDisplayProfile
+import com.isaac.ridelab.ui.theme.InkActionButton
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.font.FontFamily
@@ -143,20 +145,30 @@ fun HomeScreen(
             }
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = {
+                    val startOrResume = {
                         view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
                         if (ride.ongoing) openRide() else start()
-                    }, enabled = startEnabled,
-                        modifier = Modifier.fillMaxWidth().heightIn(min = if (eInk) 44.dp else 56.dp),
-                        shape = if (eInk) MaterialTheme.shapes.medium else RoundedCornerShape(16.dp)) {
+                    }
+                    val startLabel = stringResource(when (ride.phase) {
+                        RidePhase.ACTIVE, RidePhase.PAUSED -> R.string.ui_return_ride
+                        RidePhase.STARTING -> R.string.ride_starting
+                        RidePhase.STOPPING -> R.string.ride_stopping
+                        else -> R.string.ride_start
+                    })
+                    if (eInk) InkActionButton(
+                        onClick = startOrResume,
+                        enabled = startEnabled,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp),
+                    ) {
                         Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(22.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text(stringResource(when (ride.phase) {
-                            RidePhase.ACTIVE, RidePhase.PAUSED -> R.string.ui_return_ride
-                            RidePhase.STARTING -> R.string.ride_starting
-                            RidePhase.STOPPING -> R.string.ride_stopping
-                            else -> R.string.ride_start
-                        }), fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleMedium)
+                        Text(startLabel, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleMedium)
+                    } else Button(onClick = startOrResume, enabled = startEnabled,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
+                        shape = RoundedCornerShape(16.dp)) {
+                        Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(22.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(startLabel, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleMedium)
                     }
                     if (!trainerConnected) Text(stringResource(R.string.ui_trainer_needed),
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,

@@ -37,7 +37,7 @@
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="@xml/backup_rules"
         android:icon="@mipmap/ridelab_icon"
-        android:label="@string/app_name"
+        android:label="${appLabel}"
         android:roundIcon="@mipmap/ridelab_icon_round"
         android:supportsRtl="true"
         android:theme="@style/Theme.RideLab">
@@ -60,7 +60,7 @@
         <activity
             android:name=".MainActivity"
             android:exported="true"
-            android:label="@string/app_name"
+            android:label="${appLabel}"
             android:launchMode="singleTop"
             android:theme="@style/Theme.RideLab">
             <intent-filter>

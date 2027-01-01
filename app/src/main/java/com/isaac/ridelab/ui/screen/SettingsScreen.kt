@@ -1,5 +1,6 @@
 package com.isaac.ridelab.ui.screen
 
+import com.isaac.ridelab.ui.theme.RideAlertDialog as AlertDialog
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -14,6 +15,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.isaac.ridelab.R
+import com.isaac.ridelab.ui.theme.LocalRideDisplayProfile
 
 @Composable
 fun SettingsScreen(state: FtpState, onSave: (Int?) -> Unit, onClose: () -> Unit) {
@@ -35,6 +37,16 @@ fun SettingsScreen(state: FtpState, onSave: (Int?) -> Unit, onClose: () -> Unit)
             if (state.failed) Text(stringResource(R.string.ftp_error), style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.error)
         } },
-        confirmButton = { FilledTonalButton(enabled = state.loaded && valid, onClick = { onSave(value) }) { Text(stringResource(R.string.ftp_save)) } },
+        confirmButton = {
+            if (LocalRideDisplayProfile.current.isEInk) {
+                TextButton(enabled = state.loaded && valid, onClick = { onSave(value) }) {
+                    Text(stringResource(R.string.ftp_save))
+                }
+            } else {
+                FilledTonalButton(enabled = state.loaded && valid, onClick = { onSave(value) }) {
+                    Text(stringResource(R.string.ftp_save))
+                }
+            }
+        },
         dismissButton = { TextButton(onClick = onClose) { Text(stringResource(R.string.history_back)) } })
 }

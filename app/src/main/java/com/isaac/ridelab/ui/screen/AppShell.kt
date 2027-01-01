@@ -1,5 +1,6 @@
 package com.isaac.ridelab.ui.screen
 
+import com.isaac.ridelab.ui.theme.RideAlertDialog as AlertDialog
 import androidx.activity.compose.BackHandler
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -186,6 +187,13 @@ fun AppShell(devices: DevicesViewModel, history: HistoryViewModel, ftp: FtpViewM
     val eInkWorkoutActive = eInk && destination == Destination.RIDE && ride.ongoing &&
         workout.phase in setOf(com.isaac.ridelab.workout.WorkoutPhase.ACTIVE,
             com.isaac.ridelab.workout.WorkoutPhase.PAUSED) && workout.definition != null
+    val eInkRideActive = eInk && destination == Destination.RIDE && ride.ongoing
+    var rideChromeVisible by rememberSaveable { mutableStateOf(false) }
+    var rideControlsVisible by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(eInkRideActive) {
+        rideChromeVisible = false
+        rideControlsVisible = false
+    }
     LaunchedEffect(eInkWorkoutActive, screenFlipped) {
         setWorkoutOrientation(if (eInkWorkoutActive) screenFlipped else null)
         if (!eInkWorkoutActive && screenFlipped) screenFlipped = false
@@ -249,14 +257,16 @@ fun AppShell(devices: DevicesViewModel, history: HistoryViewModel, ftp: FtpViewM
             scan, devices.scanner::stop, appSettings, bluetoothSettings, locationSettings, { picker = null })
     }
     Scaffold(topBar = {
-        if (destination == Destination.RIDE) {
+        if (destination == Destination.RIDE && (!eInkRideActive || rideChromeVisible)) {
             Column(Modifier.statusBarsPadding().padding(horizontal = 16.dp)) {
                 RideToolbar(overlay, ready && ride.ongoing, overlayPreferences,
                     enableOverlay, { devices.setOverlay(false) }, appearanceModel::saveOverlay)
             }
         }
     }, bottomBar = {
-        AppNavigationBar(destination) { library = false; routeLibrary = false; calendar = false; deviceList = false; destination = it }
+        if (!eInkRideActive || rideChromeVisible) {
+            AppNavigationBar(destination) { library = false; routeLibrary = false; calendar = false; deviceList = false; destination = it }
+        }
     }) { padding ->
         holder.SaveableStateProvider(destination.name) {
             val modifier = Modifier.padding(padding)
@@ -360,7 +370,9 @@ fun AppShell(devices: DevicesViewModel, history: HistoryViewModel, ftp: FtpViewM
                         powerMeter1 = powerMeter1, powerMeter2 = powerMeter2,
                         ergAssist = ergAssistState), devices, erg,
                     RideNavigationActions(startRide, appSettings, { destination = Destination.SETTINGS },
-                        screenFlipped, { screenFlipped = it }), modifier,
+                        screenFlipped, { screenFlipped = it },
+                        rideChromeVisible, { rideChromeVisible = it },
+                        rideControlsVisible, { rideControlsVisible = it }), modifier,
                     simulatedRoute = routeState.activeRoute?.takeIf { it.summary.id == ride.simulatedRoute?.id },
                     streetView = routeState.streetView,
                     loadRouteTile = routeModel::loadTile,

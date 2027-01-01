@@ -48,6 +48,7 @@ import com.isaac.ridelab.ui.theme.MetricValueText
 import android.view.HapticFeedbackConstants
 import com.isaac.ridelab.ui.theme.MetricTile
 import com.isaac.ridelab.ui.theme.StatusPill
+import com.isaac.ridelab.ui.theme.RideAlertDialog as AlertDialog
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -159,6 +160,10 @@ fun RideScreen(
     targetDispatchChanged: (Boolean) -> Unit = {},
     screenFlipped: Boolean = false,
     screenFlipChanged: (Boolean) -> Unit = {},
+    rideChromeVisible: Boolean = false,
+    onRideChromeVisibilityChanged: (Boolean) -> Unit = {},
+    rideControlsVisible: Boolean = false,
+    onRideControlsVisibilityChanged: (Boolean) -> Unit = {},
     rampResult: RampTestResult? = null, ftp: FtpState = FtpState(),
     acceptRamp: () -> Unit = {}, keepRamp: () -> Unit = {}, ftpSettings: () -> Unit = {},
     pauseRide: () -> Unit = {}, resumeRide: () -> Unit = {},
@@ -238,9 +243,8 @@ fun RideScreen(
 
     val configuration = androidx.compose.ui.platform.LocalConfiguration.current
     val eInk = LocalRideDisplayProfile.current.isEInk
+    val eInkRideActive = eInk && ride.ongoing
     val hasWorkout = workout.definition != null
-    val eInkWorkoutLayout = eInk && ride.ongoing &&
-        workout.phase in setOf(WorkoutPhase.ACTIVE, WorkoutPhase.PAUSED) && hasWorkout
     val splitLayout = !eInk && (simulatedRoute != null || hasWorkout) &&
         (configuration.screenWidthDp >= 600 || configuration.screenWidthDp > configuration.screenHeightDp)
     val dataScroll = rememberScrollState()
@@ -451,7 +455,7 @@ fun RideScreen(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         containerColor = MaterialTheme.colorScheme.background,
         bottomBar = {
-            if (!eInkWorkoutLayout) Surface(color = MaterialTheme.colorScheme.background) {
+            if (!eInkRideActive) Surface(color = MaterialTheme.colorScheme.background) {
                 Column {
                     HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
                     Column(Modifier.padding(horizontal = 20.dp, vertical = 10.dp)) {
@@ -464,8 +468,12 @@ fun RideScreen(
             }
         }
     ) { innerPadding ->
-        if (eInkWorkoutLayout) {
-            EInkWorkoutRideScreen(
+        if (eInkRideActive) {
+            EInkRideScreen(
+                ride = ride,
+                rideElapsed = elapsed,
+                trainerConnected = trainer.connection.readyForRide(),
+                rideControlsReady = controlsReady && workout.phase != WorkoutPhase.PREPARING,
                 workout = workout,
                 live = live,
                 liveTrend = liveTrend,
@@ -473,9 +481,16 @@ fun RideScreen(
                 flipped = screenFlipped,
                 onFlipChanged = screenFlipChanged,
                 onTargetDispatchChanged = targetDispatchChanged,
+                controlsVisible = rideControlsVisible,
+                onControlsVisibleChanged = onRideControlsVisibilityChanged,
+                rideChromeVisible = rideChromeVisible,
+                onRideChromeVisibilityChanged = onRideChromeVisibilityChanged,
                 pauseWorkout = pauseWorkout,
                 resumeWorkout = resumeWorkout,
                 endWorkout = endWorkout,
+                pauseRide = pauseRide,
+                resumeRide = resumeRide,
+                endRide = end,
                 powerMeter1Connected = powerMeter1.connection.readyForRide(),
                 powerMeter2Connected = powerMeter2.connection.readyForRide(),
                 modifier = Modifier.fillMaxSize().padding(innerPadding),

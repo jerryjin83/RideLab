@@ -1,5 +1,6 @@
 package com.isaac.ridelab.ui.settings
 
+import com.isaac.ridelab.ui.theme.RideAlertDialog as AlertDialog
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -16,11 +17,15 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.isaac.ridelab.R
 import com.isaac.ridelab.locale.AppLocale
 import com.isaac.ridelab.locale.AppLanguage
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.border
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.ui.semantics.Role
 import com.isaac.ridelab.ui.screen.*
 import com.isaac.ridelab.ui.shared.BackgroundRecordingProtection
@@ -53,13 +58,13 @@ internal fun SettingsDestination(ui: SettingsUiState, actions: SettingsActions, 
                 }
             }
         } },
-        confirmButton = { TextButton(onClick = { editLanguage = false }) { Text(stringResource(R.string.erg_confirm)) } })
+        confirmButton = { SettingsDialogAction(R.string.erg_confirm) { editLanguage = false } })
     if (editAppearance) AlertDialog(onDismissRequest = { editAppearance = false },
         title = { Text(stringResource(R.string.appearance_title), fontWeight = FontWeight.SemiBold) },
         text = { Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState())) {
             AppearanceControls(ui.appearance, actions.appearance)
         } },
-        confirmButton = { TextButton(onClick = { editAppearance = false }) { Text(stringResource(R.string.erg_confirm)) } })
+        confirmButton = { SettingsDialogAction(R.string.erg_confirm) { editAppearance = false } })
 
     if (editSampling) AlertDialog(onDismissRequest = { editSampling = false },
         title = { Text(stringResource(R.string.sampling_frequency), fontWeight = FontWeight.SemiBold) },
@@ -73,7 +78,7 @@ internal fun SettingsDestination(ui: SettingsUiState, actions: SettingsActions, 
                 }
             }
         } },
-        confirmButton = { TextButton(onClick = { editSampling = false }) { Text(stringResource(R.string.erg_confirm)) } })
+        confirmButton = { SettingsDialogAction(R.string.erg_confirm) { editSampling = false } })
 
     var editWeight by rememberSaveable { mutableStateOf(false) }
     if (editWeight) WeightDialog(state, { value -> saveWeight(value) { editWeight = false } }, { editWeight = false })
@@ -138,6 +143,29 @@ internal fun SettingsDestination(ui: SettingsUiState, actions: SettingsActions, 
                     HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.onSurface.copy(alpha = .08f))
                     SettingRow(stringResource(R.string.ui_language), stringResource(languageTitle(ui.language)),
                         { editLanguage = true })
+                    HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.outlineVariant)
+                    val inkModeEnabled = LocalRideDisplayProfile.current.isEInk
+                    Row(
+                        Modifier.fillMaxWidth().heightIn(min = 60.dp)
+                            .then(if (inkModeEnabled) Modifier.border(1.5.dp, MaterialTheme.colorScheme.outline,
+                                RoundedCornerShape(4.dp)) else Modifier)
+                            .toggleable(
+                                value = inkModeEnabled,
+                                role = Role.Switch,
+                                onValueChange = { actions.appearance(AppearanceAction.InkMode(it)) },
+                            )
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(stringResource(R.string.ink_mode_title), style = MaterialTheme.typography.bodyLarge,
+                                fontWeight = FontWeight.Medium)
+                            Text(stringResource(R.string.ink_mode_description),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Switch(checked = inkModeEnabled, onCheckedChange = null)
+                    }
                 }
             }
             item {
@@ -221,10 +249,14 @@ private fun SettingsSection(title: Int, padded: Boolean = true, content: @Compos
 private fun LanguageOption(label: Int, selected: Boolean, onClick: () -> Unit) {
     val eInk = LocalRideDisplayProfile.current.isEInk
     val color by animateColorAsState(
-        if (selected) MaterialTheme.colorScheme.primary.copy(alpha = if (eInk) .2f else .08f)
+        if (eInk) Color.White else if (selected) MaterialTheme.colorScheme.primary.copy(alpha = .08f)
         else MaterialTheme.colorScheme.surfaceContainerLow,
         animationSpec = if (eInk) snap() else androidx.compose.animation.core.tween(), label = "LanguageSelection")
-    Surface(shape = RoundedCornerShape(12.dp), color = color) {
+    Surface(
+        shape = if (eInk) RoundedCornerShape(4.dp) else RoundedCornerShape(12.dp),
+        color = color,
+        border = if (eInk) BorderStroke(2.dp, Color.Black) else null,
+    ) {
         Row(Modifier.fillMaxWidth().heightIn(min = 56.dp)
             .selectable(selected, role = Role.RadioButton, onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 8.dp),
@@ -242,10 +274,14 @@ private fun LanguageOption(label: Int, selected: Boolean, onClick: () -> Unit) {
 private fun SamplingOption(label: String, selected: Boolean, onClick: () -> Unit) {
     val eInk = LocalRideDisplayProfile.current.isEInk
     val color by animateColorAsState(
-        if (selected) MaterialTheme.colorScheme.primary.copy(alpha = if (eInk) .2f else .08f)
+        if (eInk) Color.White else if (selected) MaterialTheme.colorScheme.primary.copy(alpha = .08f)
         else MaterialTheme.colorScheme.surfaceContainerLow,
         animationSpec = if (eInk) snap() else androidx.compose.animation.core.tween(), label = "SamplingSelection")
-    Surface(shape = RoundedCornerShape(12.dp), color = color) {
+    Surface(
+        shape = if (eInk) RoundedCornerShape(4.dp) else RoundedCornerShape(12.dp),
+        color = color,
+        border = if (eInk) BorderStroke(2.dp, Color.Black) else null,
+    ) {
         Row(Modifier.fillMaxWidth().heightIn(min = 56.dp)
             .selectable(selected, role = Role.RadioButton, onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 8.dp),
@@ -256,4 +292,10 @@ private fun SamplingOption(label: String, selected: Boolean, onClick: () -> Unit
             RadioButton(selected, onClick = null)
         }
     }
+
+}
+
+@Composable
+private fun SettingsDialogAction(label: Int, onClick: () -> Unit) {
+    TextButton(onClick = onClick) { Text(stringResource(label)) }
 }
